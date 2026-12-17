@@ -272,6 +272,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`restart`,
     msg({ context: "settings search keyword" })`manage environments`,
   ],
+  SettingsAdvanced: [msg("OTA updates"), msg("Update source"), msg("Update channel")],
   SettingsAbout: [
     msg({ context: "settings search keyword" })`version`,
     msg({ context: "settings search keyword" })`diagnostics`,

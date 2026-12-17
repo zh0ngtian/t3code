@@ -8270,5 +8270,16 @@
   "bb1270b2126e33f3": ["Sur ", ["count"], " environnements"],
   "7411bdeb7cecff5d": ["Déconnecter tous les autres clients sur ", ["environment"], " ?"],
   "a3ba97233cdeb61c": ["Déconnecter tous les autres clients sur ", ["count"], " environnements ?"],
-  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."]
+  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."],
+  "86d7699fcc4dec10": "Mises à jour OTA",
+  "c8bd84b6e03d9f6b": "Configuration de mise à jour non valide",
+  "2151149132c57c73": "Saisissez une adresse de serveur HTTPS et un canal composé de lettres, de chiffres, de points, de tirets bas ou de traits d’union.",
+  "c436c3b2d27f3b69": "Source des mises à jour",
+  "9bfc559164831a17": "Valeur intégrée",
+  "354ca543c6d64bd5": "Serveur personnalisé",
+  "9194e6ca4c3c9766": "Adresse du serveur",
+  "e8542ef61d59d2b7": "Canal de mise à jour",
+  "7cc59e4039250b1c": "Rechercher automatiquement les mises à jour",
+  "81c0b69afbc7eacb": "Quittez complètement l’application, puis rouvrez-la pour appliquer les réglages de mise à jour.",
+  "19fcdeb47934e7f0": "Rétablir les réglages par défaut"
 }

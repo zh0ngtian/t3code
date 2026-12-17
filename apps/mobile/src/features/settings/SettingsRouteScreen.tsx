@@ -35,6 +35,7 @@ import { filterSettingsSections, type SettingsSearchRow } from "./settings-searc
 import { usePaneRole } from "../../components/ui/Pane";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { openAccount } from "../layout/account-presentation";
+import { appUpdateSettings } from "../updates/app-update-settings";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -316,6 +317,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
               : [],
         },
         page("SettingsLabs", "flask", gt`Labs`),
+        ...(appUpdateSettings ? [page("SettingsAdvanced", "gearshape", gt`Advanced`)] : []),
         page("SettingsAbout", "info.circle", gt`About`),
         page("SettingsArchive", "archivebox", gt`Archive`),
       ],

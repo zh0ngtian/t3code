@@ -332,6 +332,7 @@ const config: ExpoConfig = {
     favicon: variant.assets.appIcon,
   },
   plugins: [
+    ...(repoEnv.T3CODE_IOS_CUSTOM_UPDATES === "1" ? ["./plugins/withCustomIosUpdates.cjs"] : []),
     "expo-asset",
     [
       "expo-font",
