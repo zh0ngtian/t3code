@@ -10,6 +10,12 @@ import {
   type AppUpdateEnvironment,
 } from "./app-updates";
 
+const updateSettings = vi.hoisted(() => ({
+  getSettings: vi.fn(() => ({ sourceChanged: false, preferences: { autoCheck: true } })),
+}));
+
+vi.mock("./app-update-settings", () => ({ appUpdateSettings: updateSettings }));
+
 vi.mock("expo-updates", () => ({
   isEnabled: true,
   checkForUpdateAsync: vi.fn(),
@@ -173,5 +179,35 @@ describe("installAppUpdateChecks", () => {
     dispose();
 
     expect(remove).toHaveBeenCalledOnce();
+  });
+
+  it("allows a manual check when automatic checks are off", async () => {
+    const client = makeUpdateClient();
+    updateSettings.getSettings.mockReturnValueOnce({
+      sourceChanged: false,
+      preferences: { autoCheck: false },
+    });
+    updateSettings.getSettings.mockReturnValueOnce({
+      sourceChanged: false,
+      preferences: { autoCheck: false },
+    });
+
+    const dispose = installAppUpdateChecks(client);
+    expect(client.checkForUpdateAsync).not.toHaveBeenCalled();
+    dispose();
+
+    await runAppUpdateCheck({ client });
+    expect(client.checkForUpdateAsync).toHaveBeenCalledOnce();
+  });
+
+  it("waits for a cold launch before checking against a newly saved source", async () => {
+    const client = makeUpdateClient();
+    updateSettings.getSettings.mockReturnValueOnce({
+      sourceChanged: true,
+      preferences: { autoCheck: true },
+    });
+
+    await runAppUpdateCheck({ client });
+    expect(client.checkForUpdateAsync).not.toHaveBeenCalled();
   });
 });
