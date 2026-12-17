@@ -11,6 +11,7 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { appUpdateSettings } from "./app-update-settings";
 
 export type AppUpdateCheckState =
   | "idle"
@@ -90,7 +91,11 @@ let appUpdateCheckInFlight: AppUpdateCheckInFlight | undefined;
 
 /** Expo's development launcher reports updates as enabled even though its OTA APIs reject. */
 export function isAppUpdateCheckAvailable(client: Pick<AppUpdateClient, "isEnabled"> = Updates) {
-  return client.isEnabled && !(typeof __DEV__ !== "undefined" && __DEV__);
+  return (
+    client.isEnabled &&
+    !(typeof __DEV__ !== "undefined" && __DEV__) &&
+    !appUpdateSettings?.getSettings().sourceChanged
+  );
 }
 
 export function registerHiddenUpdateTap(count: number): {
@@ -511,7 +516,12 @@ export function installAppUpdateChecks(
   deferral: AppUpdateDeferral = appUpdateDeferral,
 ): () => void {
   if (!isAppUpdateCheckAvailable(client)) return () => undefined;
-  void runAppUpdateCheck({ client, deferral });
+  const checkAutomatically = () => {
+    if (appUpdateSettings?.getSettings().preferences.autoCheck !== false) {
+      void runAppUpdateCheck({ client, deferral });
+    }
+  };
+  checkAutomatically();
   let backgroundedAtMs: number | null = null;
   const subscription = AppState.addEventListener("change", (state) => {
     if (state === "background") {
@@ -525,7 +535,7 @@ export function installAppUpdateChecks(
       deferral.pendingInstall,
     );
     backgroundedAtMs = null;
-    if (shouldCheck) void runAppUpdateCheck({ client, deferral });
+    if (shouldCheck) checkAutomatically();
   });
   return () => subscription.remove();
 }

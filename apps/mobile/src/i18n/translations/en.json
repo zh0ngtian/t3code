@@ -14309,5 +14309,16 @@
   "1200e62a6d540c14": [["hop"], " · Not checked"],
   "35191466396e93e0": ["+", ["percent"], "% now"],
   "eb1790e015a8b351": ["+", ["percent"], "% Resets momentarily"],
-  "8e371011c030c973": ["+", ["percent"], "% in ", ["duration"]]
+  "8e371011c030c973": ["+", ["percent"], "% in ", ["duration"]],
+  "86d7699fcc4dec10": "OTA updates",
+  "c8bd84b6e03d9f6b": "Invalid update configuration",
+  "2151149132c57c73": "Enter an HTTPS server address and a channel using letters, numbers, periods, underscores, or hyphens.",
+  "c436c3b2d27f3b69": "Update source",
+  "9bfc559164831a17": "Build default",
+  "354ca543c6d64bd5": "Custom server",
+  "9194e6ca4c3c9766": "Server address",
+  "e8542ef61d59d2b7": "Update channel",
+  "7cc59e4039250b1c": "Automatically check for updates",
+  "81c0b69afbc7eacb": "Fully quit and reopen the app to apply your update settings.",
+  "19fcdeb47934e7f0": "Restore default settings"
 }
