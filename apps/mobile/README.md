@@ -121,6 +121,8 @@ vp run ios:release
 
 Set `T3CODE_IOS_CUSTOM_UPDATES=1` when building a local iOS Release to enable **Settings → Advanced → OTA updates**. Choose an HTTPS server that implements the Expo Updates protocol and publishes updates for the build's runtime version. Save your changes, then fully quit and reopen the app to apply them.
 
+Set `T3CODE_IOS_U4=1 EXPO_NO_DOTENV=1` when generating the iOS project for the U4 distribution. This uses the U4 name, `com.zh0ngtian.u4` bundle identifier, and `u4` link scheme, and enables custom OTA settings. Provide any public T3 Connect configuration through the build environment.
+
 Build and run the local iOS preview app:
 
 ```bash
