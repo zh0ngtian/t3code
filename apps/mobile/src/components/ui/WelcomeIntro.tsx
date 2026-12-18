@@ -27,6 +27,8 @@ import {
 } from "@t3tools/client-runtime/welcome-motion";
 
 import { useLaunchSplashHidden } from "../../lib/launch-splash";
+import { isU4IosBuild } from "../../lib/mobileBranding";
+import { U4_ICON_SOURCE } from "../brandAssets";
 import { useControlTheme } from "./useControlTheme";
 
 type Scheme = "light" | "dark";
@@ -57,6 +59,10 @@ const decoded: Partial<Record<Scheme, Record<LayerName, ImageRef>>> = {};
  * frame its view mounts; a source loads a few frames later, which shows as a blank flash.
  */
 export async function preloadWelcomeArt(scheme: Scheme) {
+  if (isU4IosBuild) {
+    await Image.loadAsync(U4_ICON_SOURCE);
+    return;
+  }
   if (decoded[scheme]) return;
   const names = Object.keys(sources[scheme]) as LayerName[];
   const refs = await Promise.all(names.map((name) => Image.loadAsync(sources[scheme][name])));
@@ -143,6 +149,17 @@ function SplashLift({
 }
 
 export function WelcomeIntro({ children }: { children: ReactNode }) {
+  return isU4IosBuild ? (
+    <>
+      <Image accessible={false} source={U4_ICON_SOURCE} style={{ width: 112, height: 112 }} />
+      <View className="mt-4 w-full max-w-[432px] items-center px-6">{children}</View>
+    </>
+  ) : (
+    <AnimatedWelcomeIntro>{children}</AnimatedWelcomeIntro>
+  );
+}
+
+function AnimatedWelcomeIntro({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const availableHeight = window.height - insets.top - insets.bottom;
