@@ -5,13 +5,22 @@ import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
 type AppVariant = "development" | "preview" | "production";
 
-const repoEnv = loadRepoEnv();
+const isU4IosBuild = process.env.T3CODE_IOS_U4 === "1";
+const repoEnv = loadRepoEnv({ readLocalFiles: !isU4IosBuild });
 Object.assign(process.env, repoEnv);
 // Expo's TypeScript setup otherwise installs `typescript` on every start; we typecheck with tsrs.
 process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
+const u4IosBrand = isU4IosBuild
+  ? {
+      name: "U4",
+      bundleIdentifier: "com.zh0ngtian.u4",
+      icon: "./assets/u4/icon.png",
+      wordmark: "./assets/u4/wordmark.png",
+    }
+  : undefined;
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
@@ -112,11 +121,13 @@ function resolveAppVariant(value: string | undefined): AppVariant {
 }
 
 const variant = VARIANT_CONFIG[APP_VARIANT];
+const clientName = u4IosBrand?.name ?? "T3 Code";
+const variantBundleIdentifier = u4IosBrand?.bundleIdentifier ?? variant.iosBundleIdentifier;
 // Copied thread links open the app. app.t3.codes/.well-known lists every variant's identifiers.
 const HOSTED_APP_HOST = "app.t3.codes";
 const iosBundleIdentifier = isIosPersonalTeamBuild
   ? personalTeamBundleIdentifier!
-  : variant.iosBundleIdentifier;
+  : variantBundleIdentifier;
 
 const dmSansFonts = {
   regular: "@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf",
@@ -230,24 +241,26 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
     },
   },
 ];
+const widgetLogoPlugin: NonNullable<ExpoConfig["plugins"]>[number] = u4IosBrand
+  ? ["./plugins/withWidgetLogoAsset.cjs", { image: u4IosBrand.wordmark }]
+  : "./plugins/withWidgetLogoAsset.cjs";
 
 // Match iOS PostScript names on Android so RN and the native composer share fonts before runtime loading.
 
-const microphonePermission =
-  "Allow T3 Code to use your microphone for voice input and video recording.";
+const microphonePermission = `Allow ${clientName} to use your microphone for voice input and video recording.`;
 
 const config: ExpoConfig = {
-  name: variant.appName,
-  slug: "t3-code",
-  platforms: ["ios", "android"],
-  scheme: variant.scheme,
+  name: u4IosBrand?.name ?? variant.appName,
+  slug: u4IosBrand ? "u4" : "t3-code",
+  platforms: u4IosBrand ? ["ios"] : ["ios", "android"],
+  scheme: u4IosBrand ? "u4" : variant.scheme,
   version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.2",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
   },
   orientation: "portrait",
-  icon: variant.assets.appIcon,
+  icon: u4IosBrand?.icon ?? variant.assets.appIcon,
   userInterfaceStyle: "automatic",
   updates: {
     enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
@@ -256,19 +269,23 @@ const config: ExpoConfig = {
     fallbackToCacheTimeout: 0,
   },
   ios: {
-    icon: variant.assets.iosIcon,
+    icon: u4IosBrand?.icon ?? variant.assets.iosIcon,
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
-    appleTeamId: "ARK85ZXQ4Z",
-    associatedDomains: [
-      `applinks:${variant.relyingParty}`,
-      `webcredentials:${variant.relyingParty}`,
-      `applinks:${HOSTED_APP_HOST}`,
-    ],
+    ...(u4IosBrand
+      ? {}
+      : {
+          appleTeamId: "ARK85ZXQ4Z",
+          associatedDomains: [
+            `applinks:${variant.relyingParty}`,
+            `webcredentials:${variant.relyingParty}`,
+            `applinks:${HOSTED_APP_HOST}`,
+          ],
+        }),
     entitlements: {
-      "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
+      "keychain-access-groups": [`$(AppIdentifierPrefix)${variantBundleIdentifier}`],
     },
     infoPlist: {
       UISupportedInterfaceOrientations: [
@@ -279,12 +296,10 @@ const config: ExpoConfig = {
       NSAppTransportSecurity: {
         NSAllowsArbitraryLoads: true,
       },
-      NSLocalNetworkUsageDescription:
-        "Allow T3 Code to connect to T3 Code servers on your local network or tailnet.",
+      NSLocalNetworkUsageDescription: `Allow ${clientName} to connect to T3 Code servers on your local network or tailnet.`,
       // Built with the iOS 27 SDK, only view controllers can hide or style the status bar.
       UIViewControllerBasedStatusBarAppearance: true,
-      NSPhotoLibraryAddUsageDescription:
-        "Allow T3 Code to save images and videos to your photo library.",
+      NSPhotoLibraryAddUsageDescription: `Allow ${clientName} to save images and videos to your photo library.`,
       // System picture in picture needs background audio to start and survive outside the app.
       UIBackgroundModes: ["audio"],
       ITSAppUsesNonExemptEncryption: false,
@@ -332,7 +347,9 @@ const config: ExpoConfig = {
     favicon: variant.assets.appIcon,
   },
   plugins: [
-    ...(repoEnv.T3CODE_IOS_CUSTOM_UPDATES === "1" ? ["./plugins/withCustomIosUpdates.cjs"] : []),
+    ...(u4IosBrand || repoEnv.T3CODE_IOS_CUSTOM_UPDATES === "1"
+      ? ["./plugins/withCustomIosUpdates.cjs"]
+      : []),
     "expo-asset",
     [
       "expo-font",
@@ -419,8 +436,7 @@ const config: ExpoConfig = {
     [
       "expo-camera",
       {
-        cameraPermission:
-          "Allow T3 Code to use your camera to scan pairing QR codes and capture photos and videos to attach.",
+        cameraPermission: `Allow ${clientName} to use your camera to scan pairing QR codes and capture photos and videos to attach.`,
         microphonePermission,
         barcodeScannerEnabled: true,
         recordAudioAndroid: true,
@@ -443,15 +459,21 @@ const config: ExpoConfig = {
         },
         // The welcome animation starts from this exact frame (WelcomeIntro). The legacy
         // full-screen mode is the only way to fit it to the screen width.
-        ios: {
-          image: "./assets/splash/welcome-light.png",
-          resizeMode: "contain",
-          enableFullScreenImage_legacy: true,
-          dark: {
-            image: "./assets/splash/welcome-dark.png",
-            backgroundColor: "#000000",
-          },
-        },
+        ios: u4IosBrand
+          ? {
+              image: u4IosBrand.icon,
+              imageWidth: 112,
+              dark: { image: u4IosBrand.icon, backgroundColor: "#000000" },
+            }
+          : {
+              image: "./assets/splash/welcome-light.png",
+              resizeMode: "contain",
+              enableFullScreenImage_legacy: true,
+              dark: {
+                image: "./assets/splash/welcome-dark.png",
+                backgroundColor: "#000000",
+              },
+            },
       },
     ],
     [
@@ -479,7 +501,7 @@ const config: ExpoConfig = {
     // Compile out the unused pedometer to avoid an iOS motion purpose string.
     ["expo-sensors", { motionPermission: false }],
     // Mods run in reverse order; expo-widgets must create and wipe the target before assets are added.
-    ...(!isIosPersonalTeamBuild ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
+    ...(!isIosPersonalTeamBuild ? [widgetLogoPlugin, widgetsPlugin] : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
@@ -493,6 +515,7 @@ const config: ExpoConfig = {
     ...(isIosPersonalTeamBuild ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
   ],
   extra: {
+    ...(u4IosBrand ? { u4IosBuild: true } : {}),
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     relay: {
@@ -517,7 +540,7 @@ const config: ExpoConfig = {
       observe: { endpointUrl: observeEndpointUrl },
     },
   },
-  owner: "pingdotgg",
+  ...(u4IosBrand ? {} : { owner: "pingdotgg" }),
   experiments: {
     // Metro only runs babel-plugin-react-compiler when this is set; see src/reactCompilerCoverage.test.ts.
     reactCompiler: true,
