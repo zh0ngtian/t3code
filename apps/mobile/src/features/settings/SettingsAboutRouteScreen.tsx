@@ -14,6 +14,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useDeadlinePassed } from "../../lib/clock";
+import { isU4IosBuild, mobileAppName } from "../../lib/mobileBranding";
 import { openStorePage, storePlatform, storeUpdateAtom } from "../app-store/storeUpdate";
 import {
   type AppUpdateCheckState,
@@ -39,6 +40,11 @@ export function SettingsAboutRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         <AppSettingsSection />
+        {isU4IosBuild ? (
+          <Text className="px-2 text-sm text-foreground-muted">
+            {gt`Unofficial app based on T3 Code.`}
+          </Text>
+        ) : null}
       </ScrollView>
     </SettingsScreen>
   );
@@ -133,7 +139,13 @@ function AppSettingsSection() {
   );
 
   return (
-    <SettingsSection title={gt({ context: "settings section about this mobile app" })`App`}>
+    <SettingsSection
+      title={
+        isU4IosBuild
+          ? mobileAppName
+          : gt({ context: "settings section about this mobile app" })`App`
+      }
+    >
       {storeUpdate === null ? null : (
         <SettingsRow
           icon="arrow.down.circle"

@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
+import { isU4IosBuild, mobileAppName } from "../../lib/mobileBranding";
 import { use, useEffect } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
@@ -212,7 +213,9 @@ export function HomeRouteScreen() {
   return (
     <>
       <WorkspaceListHeader
-        accessibilityLabel={gt`T3 Code, Threads`}
+        accessibilityLabel={
+          isU4IosBuild ? gt`${{ appName: mobileAppName }}, Threads` : gt`T3 Code, Threads`
+        }
         onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
         search={{
           value: searchQuery,

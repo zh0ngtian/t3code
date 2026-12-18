@@ -1,14 +1,29 @@
-import type { ColorValue } from "react-native";
+import { Image, type ColorValue } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { withUniwind } from "uniwind";
 
+import { isU4IosBuild } from "../lib/mobileBranding";
+import { U4_WORDMARK_SOURCE } from "./brandAssets";
+
 const ThemedPath = withUniwind(Path);
+const ThemedImage = withUniwind(Image);
 
 export function T3Wordmark(props: {
   readonly height: number;
   readonly color?: ColorValue;
   readonly colorClassName?: string;
 }) {
+  if (isU4IosBuild) {
+    return (
+      <ThemedImage
+        accessibilityLabel="U4"
+        source={U4_WORDMARK_SOURCE}
+        tintColor={props.color}
+        tintColorClassName={props.colorClassName}
+        style={{ height: props.height, width: (props.height * 512) / 265 }}
+      />
+    );
+  }
   const aspectRatio = 94.3941 / 56.96;
   return (
     <Svg

@@ -51,6 +51,24 @@ describe("loadRepoEnv", () => {
       VITE_T3CODE_RELAY_URL: "https://ci.example.test",
     });
   });
+
+  it("can use the supplied public environment without reading local env files", () => {
+    const repoRoot = makeTemporaryDirectory();
+    NodeFS.writeFileSync(NodePath.join(repoRoot, ".env"), "T3CODE_RELAY_URL=https://root.test\n");
+    NodeFS.writeFileSync(
+      NodePath.join(repoRoot, ".env.local"),
+      "T3CODE_MOBILE_OTLP_TRACES_TOKEN=local-test-token\n",
+    );
+
+    const env = loadRepoEnv({
+      baseEnv: { T3CODE_CLERK_PUBLISHABLE_KEY: "pk_public" },
+      repoRoot,
+      readLocalFiles: false,
+    });
+    expect(env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY).toBe("pk_public");
+    expect(env.T3CODE_RELAY_URL).toBeUndefined();
+    expect(env.EXPO_PUBLIC_OTLP_TRACES_TOKEN).toBeUndefined();
+  });
 });
 
 function makeTemporaryDirectory() {
