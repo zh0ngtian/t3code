@@ -24,9 +24,21 @@ public enum T3AppUpdateSettings {
     )
   }()
 
+  private struct EmbeddedManifest: Decodable {
+    let id: UUID
+  }
+
+  private static let embeddedUpdateID: UUID? = {
+    guard let bundle = Bundle.main.url(forResource: "EXUpdates", withExtension: "bundle"),
+      let data = try? Data(contentsOf: bundle.appendingPathComponent("app.manifest")),
+      let manifest = try? JSONDecoder().decode(EmbeddedManifest.self, from: data)
+    else { return nil }
+    return manifest.id
+  }()
+
   static let isAvailable =
     Bundle.main.object(forInfoDictionaryKey: "T3CustomAppUpdatesEnabled") as? Bool == true
-    && bundled.enabled && bundled.url != nil
+    && bundled.enabled && bundled.url != nil && embeddedUpdateID != nil
 
   private struct Preferences: Equatable {
     var url = ""
@@ -66,13 +78,14 @@ public enum T3AppUpdateSettings {
   private static let atLaunch = saved
 
   public static func configurationOverride() -> [String: Any]? {
-    guard isAvailable, atLaunch != defaults else { return nil }
+    guard isAvailable, let embeddedUpdateID, atLaunch != defaults else { return nil }
     var overrides: [String: Any] = [:]
     if !atLaunch.url.isEmpty {
       overrides["EXUpdatesURL"] = atLaunch.url
       overrides["EXUpdatesRequestHeaders"] = [channelHeader: atLaunch.channel]
-      // Expo's default scope is the URL origin. Keep cached updates isolated by endpoint and channel.
-      overrides["EXUpdatesScopeKey"] = "t3-custom:\(atLaunch.url)\n\(atLaunch.channel)"
+      // Expo can launch a cached update before contacting the server, even after an IPA upgrade.
+      overrides["EXUpdatesScopeKey"] =
+        "t3-custom:\(atLaunch.url)\n\(atLaunch.channel)\n\(embeddedUpdateID.uuidString.lowercased())"
     }
     if atLaunch.autoCheck != defaults.autoCheck {
       overrides["EXUpdatesCheckOnLaunch"] = atLaunch.autoCheck ? "ALWAYS" : "ERROR_RECOVERY_ONLY"
