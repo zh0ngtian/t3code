@@ -15,7 +15,7 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { preloadWelcomeArt, WelcomeIntro } from "../../components/ui/WelcomeIntro";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { releaseLaunchSplashForWelcome } from "../../lib/launch-splash";
-import { isU4IosBuild, mobileAppName } from "../../lib/mobileBranding";
+import { isU4Build, mobileAppName } from "../../lib/mobileBranding";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { environmentCatalog } from "../../connection/catalog";
@@ -120,7 +120,7 @@ export function WelcomeRouteScreen() {
           >
             {gt`Welcome to ${{ product: mobileAppName }}`}
           </Text>
-          {isU4IosBuild ? (
+          {isU4Build ? (
             <Text className="mt-2 text-center text-sm" style={{ color: colors.muted }}>
               {gt`Unofficial app based on T3 Code.`}
             </Text>
