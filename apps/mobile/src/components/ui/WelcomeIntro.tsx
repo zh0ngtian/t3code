@@ -27,7 +27,7 @@ import {
 } from "@t3tools/client-runtime/welcome-motion";
 
 import { useLaunchSplashHidden } from "../../lib/launch-splash";
-import { isU4IosBuild } from "../../lib/mobileBranding";
+import { isU4Build } from "../../lib/mobileBranding";
 import { U4_ICON_SOURCE } from "../brandAssets";
 import { useControlTheme } from "./useControlTheme";
 
@@ -59,7 +59,7 @@ const decoded: Partial<Record<Scheme, Record<LayerName, ImageRef>>> = {};
  * frame its view mounts; a source loads a few frames later, which shows as a blank flash.
  */
 export async function preloadWelcomeArt(scheme: Scheme) {
-  if (isU4IosBuild) {
+  if (isU4Build) {
     await Image.loadAsync(U4_ICON_SOURCE);
     return;
   }
@@ -149,7 +149,7 @@ function SplashLift({
 }
 
 export function WelcomeIntro({ children }: { children: ReactNode }) {
-  return isU4IosBuild ? (
+  return isU4Build ? (
     <>
       <Image accessible={false} source={U4_ICON_SOURCE} style={{ width: 112, height: 112 }} />
       <View className="mt-4 w-full max-w-[432px] items-center px-6">{children}</View>

@@ -6,14 +6,19 @@ import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 type AppVariant = "development" | "preview" | "production";
 
 const isU4IosBuild = process.env.T3CODE_IOS_U4 === "1";
-const repoEnv = loadRepoEnv({ readLocalFiles: !isU4IosBuild });
+const isU4AndroidBuild = process.env.T3CODE_ANDROID_U4 === "1";
+if (isU4IosBuild && isU4AndroidBuild) {
+  throw new Error("Select one U4 platform per native build.");
+}
+const u4Platform = isU4IosBuild ? "ios" : isU4AndroidBuild ? "android" : undefined;
+const repoEnv = loadRepoEnv({ readLocalFiles: !u4Platform });
 Object.assign(process.env, repoEnv);
 // Expo's TypeScript setup otherwise installs `typescript` on every start; we typecheck with tsrs.
 process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
-const u4IosBrand = isU4IosBuild
+const u4Brand = u4Platform
   ? {
       name: "U4",
       bundleIdentifier: "com.zh0ngtian.u4",
@@ -21,6 +26,15 @@ const u4IosBrand = isU4IosBuild
       wordmark: "./assets/u4/wordmark.png",
     }
   : undefined;
+const u4IosBrand = isU4IosBuild ? u4Brand : undefined;
+const u4AndroidBrand = isU4AndroidBuild ? u4Brand : undefined;
+const u4BuildNumber = u4Brand ? repoEnv.T3CODE_U4_BUILD_NUMBER : undefined;
+if (
+  u4BuildNumber !== undefined &&
+  (!/^[1-9][0-9]*$/.test(u4BuildNumber) || Number(u4BuildNumber) > 2_100_000_000)
+) {
+  throw new Error("T3CODE_U4_BUILD_NUMBER must be a positive integer up to 2100000000.");
+}
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
@@ -121,7 +135,18 @@ function resolveAppVariant(value: string | undefined): AppVariant {
 }
 
 const variant = VARIANT_CONFIG[APP_VARIANT];
-const clientName = u4IosBrand?.name ?? "T3 Code";
+const androidAssets = u4AndroidBrand
+  ? {
+      appIcon: u4AndroidBrand.icon,
+      androidAdaptiveBackgroundColor: "#ffffff",
+      androidAdaptiveBackgroundImage: undefined,
+      androidAdaptiveForeground: "./assets/u4/android-foreground.png",
+      androidMonochromeIcon: "./assets/u4/android-foreground.png",
+      androidNotificationIcon: u4AndroidBrand.wordmark,
+      androidNotificationColor: "#ffffff",
+    }
+  : variant.assets;
+const clientName = u4Brand?.name ?? "T3 Code";
 const variantBundleIdentifier = u4IosBrand?.bundleIdentifier ?? variant.iosBundleIdentifier;
 // Copied thread links open the app. app.t3.codes/.well-known lists every variant's identifiers.
 const HOSTED_APP_HOST = "app.t3.codes";
@@ -250,17 +275,17 @@ const widgetLogoPlugin: NonNullable<ExpoConfig["plugins"]>[number] = u4IosBrand
 const microphonePermission = `Allow ${clientName} to use your microphone for voice input and video recording.`;
 
 const config: ExpoConfig = {
-  name: u4IosBrand?.name ?? variant.appName,
-  slug: u4IosBrand ? "u4" : "t3-code",
-  platforms: u4IosBrand ? ["ios"] : ["ios", "android"],
-  scheme: u4IosBrand ? "u4" : variant.scheme,
+  name: u4Brand?.name ?? variant.appName,
+  slug: u4Brand ? "u4" : "t3-code",
+  platforms: u4Platform ? [u4Platform] : ["ios", "android"],
+  scheme: u4Brand ? "u4" : variant.scheme,
   version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.2",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
   },
   orientation: "portrait",
-  icon: u4IosBrand?.icon ?? variant.assets.appIcon,
+  icon: u4Brand?.icon ?? variant.assets.appIcon,
   userInterfaceStyle: "automatic",
   updates: {
     enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
@@ -273,6 +298,7 @@ const config: ExpoConfig = {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
+    ...(u4IosBrand && u4BuildNumber ? { buildNumber: u4BuildNumber } : {}),
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
     ...(u4IosBrand
       ? {}
@@ -317,18 +343,19 @@ const config: ExpoConfig = {
     },
   },
   android: {
-    icon: variant.assets.appIcon,
-    package: variant.androidPackage,
+    icon: androidAssets.appIcon,
+    package: u4AndroidBrand?.bundleIdentifier ?? variant.androidPackage,
+    ...(u4AndroidBrand && u4BuildNumber ? { versionCode: Number(u4BuildNumber) } : {}),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),
     adaptiveIcon: {
-      backgroundColor: variant.assets.androidAdaptiveBackgroundColor,
-      ...(variant.assets.androidAdaptiveBackgroundImage
-        ? { backgroundImage: variant.assets.androidAdaptiveBackgroundImage }
+      backgroundColor: androidAssets.androidAdaptiveBackgroundColor,
+      ...(androidAssets.androidAdaptiveBackgroundImage
+        ? { backgroundImage: androidAssets.androidAdaptiveBackgroundImage }
         : {}),
-      foregroundImage: variant.assets.androidAdaptiveForeground,
-      monochromeImage: variant.assets.androidMonochromeIcon,
+      foregroundImage: androidAssets.androidAdaptiveForeground,
+      monochromeImage: androidAssets.androidMonochromeIcon,
     },
     // JS back dispatch needs RN's Android 16 shim and withAndroidPredictiveBackCompat on Android 13-15.
     predictiveBackGestureEnabled: true,
@@ -402,8 +429,8 @@ const config: ExpoConfig = {
     [
       "expo-notifications",
       {
-        icon: variant.assets.androidNotificationIcon,
-        color: variant.assets.androidNotificationColor,
+        icon: androidAssets.androidNotificationIcon,
+        color: androidAssets.androidNotificationColor,
         mode: APP_VARIANT === "development" ? "development" : "production",
       },
     ],
@@ -415,10 +442,10 @@ const config: ExpoConfig = {
       {
         androidIcons: {
           shortcut_icon: {
-            foregroundImage: variant.assets.androidAdaptiveForeground,
-            backgroundColor: variant.assets.androidAdaptiveBackgroundColor,
-            ...(variant.assets.androidAdaptiveBackgroundImage
-              ? { backgroundImage: variant.assets.androidAdaptiveBackgroundImage }
+            foregroundImage: androidAssets.androidAdaptiveForeground,
+            backgroundColor: androidAssets.androidAdaptiveBackgroundColor,
+            ...(androidAssets.androidAdaptiveBackgroundImage
+              ? { backgroundImage: androidAssets.androidAdaptiveBackgroundImage }
               : {}),
           },
         },
@@ -516,6 +543,7 @@ const config: ExpoConfig = {
   ],
   extra: {
     ...(u4IosBrand ? { u4IosBuild: true } : {}),
+    ...(u4AndroidBrand ? { u4AndroidBuild: true } : {}),
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     relay: {
@@ -540,7 +568,7 @@ const config: ExpoConfig = {
       observe: { endpointUrl: observeEndpointUrl },
     },
   },
-  ...(u4IosBrand ? {} : { owner: "pingdotgg" }),
+  ...(u4Brand ? {} : { owner: "pingdotgg" }),
   experiments: {
     // Metro only runs babel-plugin-react-compiler when this is set; see src/reactCompilerCoverage.test.ts.
     reactCompiler: true,
