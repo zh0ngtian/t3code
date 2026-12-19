@@ -14590,10 +14590,11 @@
   "c436c3b2d27f3b69": "Update-Quelle",
   "9bfc559164831a17": "Standard des Builds",
   "354ca543c6d64bd5": "Eigener Server",
+  "85036ff1bd71364a": "Serverkonfiguration",
+  "1e65d34dcefdc63f": "Beende die App nach dem Speichern und öffne sie erneut, um die neuen Einstellungen zu übernehmen.",
   "9194e6ca4c3c9766": "Serveradresse",
   "e8542ef61d59d2b7": "Update-Kanal",
   "7cc59e4039250b1c": "Automatisch nach Updates suchen",
   "81c0b69afbc7eacb": "Beende die App vollständig und öffne sie erneut, um die Update-Einstellungen zu übernehmen.",
-  "19fcdeb47934e7f0": "Standardeinstellungen wiederherstellen",
   "2ec347b1e7df36fa": "Inoffizielle App auf Basis von T3 Code."
 }
