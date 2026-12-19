@@ -1,7 +1,9 @@
 import Constants from "expo-constants";
 
-export const isU4IosBuild = Constants.expoConfig?.extra?.u4IosBuild === true;
-export const mobileAppName = isU4IosBuild ? "U4" : "T3 Code";
+export const isU4Build =
+  Constants.expoConfig?.extra?.u4IosBuild === true ||
+  Constants.expoConfig?.extra?.u4AndroidBuild === true;
+export const mobileAppName = isU4Build ? "U4" : "T3 Code";
 
 export type MobileStageLabel = "Dev" | "Nightly";
 

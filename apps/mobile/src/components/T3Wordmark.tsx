@@ -2,7 +2,7 @@ import { Image, type ColorValue } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { withUniwind } from "uniwind";
 
-import { isU4IosBuild } from "../lib/mobileBranding";
+import { isU4Build } from "../lib/mobileBranding";
 import { U4_WORDMARK_SOURCE } from "./brandAssets";
 
 const ThemedPath = withUniwind(Path);
@@ -13,7 +13,7 @@ export function T3Wordmark(props: {
   readonly color?: ColorValue;
   readonly colorClassName?: string;
 }) {
-  if (isU4IosBuild) {
+  if (isU4Build) {
     return (
       <ThemedImage
         accessibilityLabel="U4"
