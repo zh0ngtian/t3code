@@ -170,10 +170,7 @@ import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
 import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";
 import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
 import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
-import {
-  SettingsAdvancedRouteScreen,
-  SettingsOtaUpdatesRouteScreen,
-} from "./features/settings/SettingsOtaUpdatesRouteScreen";
+import { SettingsOtaUpdatesRouteScreen } from "./features/settings/SettingsOtaUpdatesRouteScreen";
 import { appUpdateSettings } from "./features/updates/app-update-settings";
 import { SettingsNotificationsRouteScreen } from "./features/settings/SettingsNotificationsRouteScreen";
 import { SettingsRouteScreen } from "./features/settings/SettingsRouteScreen";
@@ -226,7 +223,6 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Threads"),
   SettingsAbout: msg("About"),
-  SettingsAdvanced: msg("Advanced"),
   SettingsOtaUpdates: msg("OTA updates"),
   SettingsEnvironmentNew: msg("Add Environment"),
   SettingsArchive: msg({ context: "noun, settings page of archived threads" })`Archive`,
@@ -404,16 +400,13 @@ const SETTINGS_SCREENS = {
     linking: "settings/about",
     options: settingsPage(),
   }),
-  SettingsAdvanced: createNativeStackScreen({
-    if: () => appUpdateSettings !== null,
-    screen: SettingsAdvancedRouteScreen,
-    linking: "settings/advanced",
-    options: settingsPage(),
-  }),
   SettingsOtaUpdates: createNativeStackScreen({
     if: () => appUpdateSettings !== null,
     screen: SettingsOtaUpdatesRouteScreen,
-    linking: "settings/advanced/ota-updates",
+    linking: {
+      path: "settings/ota-updates",
+      alias: ["settings/advanced/ota-updates", "settings/advanced"],
+    },
     options: settingsPage(),
   }),
   SettingsEnvironmentNew: createNativeStackScreen({

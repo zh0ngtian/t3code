@@ -119,7 +119,7 @@ T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.t3code \
 vp run ios:release
 ```
 
-Set `T3CODE_IOS_CUSTOM_UPDATES=1` when building a local iOS Release to enable **Settings → Advanced → OTA updates**. Choose an HTTPS server that implements the Expo Updates protocol and publishes updates for the build's runtime version. Save your changes, then fully quit and reopen the app to apply them.
+Set `T3CODE_IOS_CUSTOM_UPDATES=1` when building a local iOS Release to enable **Settings → OTA updates**. Choose an HTTPS server that implements the Expo Updates protocol and publishes updates for the build's runtime version. Save your changes, then fully quit and reopen the app to apply them.
 
 For U4, generate one native platform at a time with `T3CODE_IOS_U4=1` or `T3CODE_ANDROID_U4=1`. Both builds use the U4 name, `com.zh0ngtian.u4` app ID, and `u4` link scheme. The iOS flag also enables custom OTA settings. Set `EXPO_NO_DOTENV=1` and provide public T3 Connect configuration through the build environment. Use the same `T3CODE_U4_BUILD_NUMBER` for the iOS build number and Android version code in a paired release.
 

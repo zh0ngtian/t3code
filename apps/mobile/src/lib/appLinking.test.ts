@@ -21,6 +21,7 @@ describe("shouldHandleAppLink", () => {
   it.each([
     "t3code://threads/env-1/thread-1",
     "t3code://pair?pairingUrl=x",
+    "u4://settings/ota-updates",
     "u4://settings/advanced/ota-updates",
   ])("handles path-bearing URL %s", (url) => {
     expect(shouldHandleAppLink(url, true)).toBe(true);
