@@ -329,7 +329,9 @@ function useSettingsIndexSections(): SettingsListSection[] {
           ...page("SettingsLabs", "flask", gt`Labs`),
           terms: showsHiddenSettings ? [msg("Fold background updates")] : [],
         },
-        ...(appUpdateSettings ? [page("SettingsAdvanced", "gearshape", gt`Advanced`)] : []),
+        ...(appUpdateSettings
+          ? [page("SettingsOtaUpdates", "arrow.up.circle", gt`OTA updates`)]
+          : []),
         page("SettingsAbout", "info.circle", gt`About`),
         page("SettingsArchive", "archivebox", gt`Archive`),
       ],

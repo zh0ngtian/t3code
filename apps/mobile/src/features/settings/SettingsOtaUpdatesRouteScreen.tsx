@@ -1,49 +1,52 @@
-import { useNavigation } from "@react-navigation/native";
+import {
+  Button,
+  Form,
+  Host,
+  HStack,
+  LabeledContent,
+  Picker,
+  ProgressView,
+  Section,
+  Spacer,
+  Text,
+  TextField,
+  Toggle,
+  useNativeState,
+} from "@expo/ui/swift-ui";
+import {
+  accessibilityElement,
+  autocorrectionDisabled,
+  contentShape,
+  disabled,
+  foregroundStyle,
+  frame,
+  keyboardType,
+  labelsHidden,
+  listRowInsets,
+  multilineTextAlignment,
+  opacity,
+  pickerStyle,
+  scrollDismissesKeyboard,
+  shapes,
+  submitLabel,
+  tag,
+  textInputAutocapitalization,
+} from "@expo/ui/swift-ui/modifiers";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
-import { Keyboard, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Keyboard, PlatformColor } from "react-native";
 
-import { AppText } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
-import { ListToggleRow } from "../../components/ui/ListToggleRow";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { ConnectionFormField } from "../connection/ConnectionFormField";
+import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
 import { appUpdateSettings } from "../updates/app-update-settings";
 import {
   type AppUpdateCheckState,
   isAppUpdateCheckAvailable,
   runAppUpdateCheck,
 } from "../updates/app-updates";
-import { SettingsRow } from "./components/SettingsRow";
+import { useAppearancePreferences } from "./appearance/AppearancePreferencesProvider";
 import { SettingsScreen } from "./components/SettingsScreen";
-import { SettingsSection } from "./components/SettingsSection";
-
-export function SettingsAdvancedRouteScreen() {
-  const gt = useGT();
-  const navigation = useNavigation();
-
-  return (
-    <SettingsScreen title={gt`Advanced`}>
-      <ScreenScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        className="flex-1"
-        contentContainerClassName="px-5 py-4"
-      >
-        <SettingsSection>
-          <SettingsRow
-            icon="arrow.clockwise"
-            label={gt`OTA updates`}
-            onPress={() => navigation.navigate("SettingsOtaUpdates")}
-          />
-        </SettingsSection>
-      </ScreenScrollView>
-    </SettingsScreen>
-  );
-}
 
 export function SettingsOtaUpdatesRouteScreen() {
   return appUpdateSettings ? <AppUpdateSettingsForm native={appUpdateSettings} /> : null;
@@ -51,11 +54,16 @@ export function SettingsOtaUpdatesRouteScreen() {
 
 type UpdateSource = "default" | "custom";
 
+const secondaryText = [foregroundStyle(PlatformColor("label")), opacity(0.65)];
+const fieldRow = [listRowInsets({ leading: 16, trailing: 16, top: 4, bottom: 4 })];
+
 function AppUpdateSettingsForm(props: { readonly native: NonNullable<typeof appUpdateSettings> }) {
   const gt = useGT();
-  const insets = useSafeAreaInsets();
+  const { themeAppearance } = useAppearancePreferences();
   const [settings, setSettings] = useState(() => props.native.getSettings());
   const [draft, setDraft] = useState(settings.preferences);
+  const url = useNativeState(settings.preferences.url);
+  const channel = useNativeState(settings.preferences.channel);
   const [source, setSource] = useState<UpdateSource>(
     settings.preferences.url ? "custom" : "default",
   );
@@ -69,24 +77,26 @@ function AppUpdateSettingsForm(props: { readonly native: NonNullable<typeof appU
     draft.autoCheck !== saved.autoCheck;
   const busy =
     checkState === "checking" || checkState === "downloading" || checkState === "restarting";
-
-  function applySettings(next: typeof settings) {
-    setSettings(next);
-    setDraft(next.preferences);
-    setSource(next.preferences.url ? "custom" : "default");
-    setCheckState("idle");
-    Keyboard.dismiss();
-  }
+  const checkDisabled =
+    busy || dirty || !isAppUpdateCheckAvailable(undefined, settings.sourceChanged);
 
   function save() {
     const next = props.native.save(custom, draft.url, draft.channel, draft.autoCheck);
-    if (next) applySettings(next);
-    else {
+    if (!next) {
       Dialog.alert(
         gt`Invalid update configuration`,
         gt`Enter an HTTPS server address and a channel using letters, numbers, periods, underscores, or hyphens.`,
       );
+      return;
     }
+
+    Keyboard.dismiss();
+    url.set(next.preferences.url);
+    channel.set(next.preferences.channel);
+    setSettings(next);
+    setDraft(next.preferences);
+    setSource(next.preferences.url ? "custom" : "default");
+    setCheckState("idle");
   }
 
   async function checkForUpdate() {
@@ -111,79 +121,94 @@ function AppUpdateSettingsForm(props: { readonly native: NonNullable<typeof appU
     current: gt`Up to date`,
   }[checkState];
 
+  const restartNote = settings.restartNeeded ? (
+    <Text
+      modifiers={secondaryText}
+    >{gt`Fully quit and reopen the app to apply your update settings.`}</Text>
+  ) : null;
+  const fieldModifiers = [
+    frame({ minHeight: 44 }),
+    contentShape(shapes.rectangle()),
+    multilineTextAlignment("trailing"),
+    autocorrectionDisabled(),
+    textInputAutocapitalization("never"),
+    submitLabel("done"),
+    disabled(busy),
+  ];
+
   return (
-    <SettingsScreen title={gt`OTA updates`}>
-      <ScreenScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
-        className="flex-1"
-        contentContainerClassName="gap-4 px-5 pt-4"
-        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
-      >
-        <SettingsSection title={gt`Update source`}>
-          <View className="gap-3 px-4 pb-2 pt-4">
-            <SegmentedControl<UpdateSource>
-              options={[
-                { label: gt`Build default`, value: "default" },
-                { label: gt`Custom server`, value: "custom" },
-              ]}
-              selected={source}
-              onSelect={setSource}
-            />
-            <ConnectionFormField
-              label={gt`Server address`}
-              placeholder="https://ota.example.com"
-              keyboardType="url"
-              value={custom ? draft.url : settings.defaultURL}
-              editable={custom && !busy}
-              autoCapitalize="none"
-              autoCorrect={false}
-              onChangeText={(url) => setDraft((current) => ({ ...current, url }))}
-            />
-            <ConnectionFormField
-              label={gt`Update channel`}
-              placeholder={custom ? "nightly" : gt`Build default`}
-              value={custom ? draft.channel : settings.defaultChannel}
-              editable={custom && !busy}
-              autoCapitalize="none"
-              autoCorrect={false}
-              onChangeText={(channel) => setDraft((current) => ({ ...current, channel }))}
-            />
-          </View>
-          <ListToggleRow
-            label={gt`Automatically check for updates`}
-            value={draft.autoCheck}
-            disabled={busy}
-            onValueChange={(autoCheck) => setDraft((current) => ({ ...current, autoCheck }))}
-          />
-        </SettingsSection>
-        {settings.restartNeeded ? (
-          <AppText accessibilityLiveRegion="polite" className="px-2 text-sm text-foreground-muted">
-            {gt`Fully quit and reopen the app to apply your update settings.`}
-          </AppText>
-        ) : null}
-        <View className="flex-row flex-wrap gap-2">
-          {dirty ? <Button label={gt`Save`} tone="primary" disabled={busy} onPress={save} /> : null}
-          <Button
-            label={gt`Check for updates`}
-            tone={dirty ? "secondary" : "primary"}
-            disabled={dirty || !isAppUpdateCheckAvailable()}
-            loading={busy}
-            onPress={() => void checkForUpdate()}
-          />
-          <Button
-            label={gt`Restore default settings`}
-            disabled={busy}
-            onPress={() => applySettings(props.native.reset())}
-          />
-        </View>
-        {status ? (
-          <AppText accessibilityLiveRegion="polite" className="px-2 text-sm text-foreground-muted">
-            {status}
-          </AppText>
-        ) : null}
-      </ScreenScrollView>
+    <SettingsScreen
+      title={gt`OTA updates`}
+      confirm={dirty ? { label: gt`Save`, onPress: save, disabled: busy } : undefined}
+    >
+      <NativeScrollViewMarker style={{ flex: 1 }}>
+        <Host style={{ flex: 1 }} colorScheme={themeAppearance}>
+          <Form modifiers={[scrollDismissesKeyboard("interactively")]}>
+            <Section footer={status ? <Text modifiers={secondaryText}>{status}</Text> : null}>
+              <Toggle
+                label={gt`Automatically check for updates`}
+                isOn={draft.autoCheck}
+                onIsOnChange={(autoCheck) => setDraft((current) => ({ ...current, autoCheck }))}
+                modifiers={[accessibilityElement("combine"), disabled(busy)]}
+              />
+              <Button onPress={() => void checkForUpdate()} modifiers={[disabled(checkDisabled)]}>
+                <HStack>
+                  <Text
+                    modifiers={checkDisabled ? secondaryText : undefined}
+                  >{gt`Check for updates`}</Text>
+                  <Spacer />
+                  {busy ? <ProgressView /> : null}
+                </HStack>
+              </Button>
+            </Section>
+            <Section
+              header={<Text modifiers={secondaryText}>{gt`Update source`}</Text>}
+              footer={custom ? null : restartNote}
+            >
+              <Picker<UpdateSource>
+                label={gt`Update source`}
+                selection={source}
+                onSelectionChange={setSource}
+                modifiers={[pickerStyle("inline"), labelsHidden(), disabled(busy)]}
+              >
+                <Text modifiers={[tag("default")]}>{gt`Build default`}</Text>
+                <Text modifiers={[tag("custom")]}>{gt`Custom server`}</Text>
+              </Picker>
+            </Section>
+            {custom ? (
+              <Section
+                header={<Text modifiers={secondaryText}>{gt`Server configuration`}</Text>}
+                footer={
+                  restartNote ?? (
+                    <Text
+                      modifiers={secondaryText}
+                    >{gt`After saving, quit and reopen the app to use the new settings.`}</Text>
+                  )
+                }
+              >
+                <LabeledContent label={gt`Server address`} modifiers={fieldRow}>
+                  <TextField
+                    text={url}
+                    placeholder="https://ota.example.com"
+                    onTextChange={(value) => setDraft((current) => ({ ...current, url: value }))}
+                    modifiers={[...fieldModifiers, keyboardType("url")]}
+                  />
+                </LabeledContent>
+                <LabeledContent label={gt`Update channel`} modifiers={fieldRow}>
+                  <TextField
+                    text={channel}
+                    placeholder="nightly"
+                    onTextChange={(value) =>
+                      setDraft((current) => ({ ...current, channel: value }))
+                    }
+                    modifiers={fieldModifiers}
+                  />
+                </LabeledContent>
+              </Section>
+            ) : null}
+          </Form>
+        </Host>
+      </NativeScrollViewMarker>
     </SettingsScreen>
   );
 }
