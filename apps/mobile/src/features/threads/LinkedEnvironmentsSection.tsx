@@ -195,8 +195,8 @@ function LinkedEnvironmentGroup(props: {
   };
 
   return (
-    <View className="gap-1 py-2">
-      <View className="flex-row items-center justify-between px-4">
+    <View className="mx-3 my-1.5 gap-1 rounded-2xl border border-border/60 bg-card py-2">
+      <View className="flex-row items-center justify-between px-3.5">
         <Pressable
           onPress={() => setExpanded((current) => !current)}
           className="flex-1 flex-row items-center gap-1.5 py-1"
@@ -327,8 +327,11 @@ function HostLinkedEnvironments(props: {
   );
 }
 
-export function LinkedEnvironmentsSection() {
+export function LinkedEnvironmentsSection(props?: {
+  readonly selectedEnvironmentId?: EnvironmentId | null;
+}) {
   const { environments } = useEnvironments();
+  const selectedEnvironmentId = props?.selectedEnvironmentId ?? null;
   const connectedIds = new Set(
     environments
       .filter((environment) => environment.connection.phase === "connected")
@@ -337,11 +340,12 @@ export function LinkedEnvironmentsSection() {
   const hosts = environments.filter(
     (environment) =>
       environment.connection.phase === "connected" &&
+      (selectedEnvironmentId === null || environment.environmentId === selectedEnvironmentId) &&
       offersLinkedEnvironmentRemoteBridge(environment.serverConfig),
   );
   if (hosts.length === 0) return null;
   return (
-    <View className="mt-2 border-t border-border/60 pt-2">
+    <View className="mt-2 pt-1">
       {hosts.map((host) => (
         <HostLinkedEnvironments
           key={host.environmentId}
