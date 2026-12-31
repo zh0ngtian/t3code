@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   StackActions,
   useIsFocused,
@@ -15,6 +15,8 @@ import {
   type LinkedThreadFailure,
   type LinkedThreadPendingQuestion,
   type LinkedThreadTarget,
+  type PeerLinkRemoteManageThreadAction,
+  type PeerLinkRemoteUploadAttachment,
 } from "@t3tools/client-runtime/linked-thread";
 import {
   toolCallLines,
@@ -26,38 +28,149 @@ import {
   transitionThreadHistoryAutoLoad,
   type ThreadHistoryAutoLoadState,
 } from "@t3tools/client-runtime/state/threads";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { markdownWithCodexArtifactTemplateNames } from "@t3tools/shared/codexArtifactTemplatesMarkdown";
-import * as Cause from "effect/Cause";
-import { T, useGT, useLocale, useMessages } from "gt-react-native";
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
-import type * as React from "react";
-import { AppState, Pressable, ScrollView, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { AppText as Text } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
-import { ScreenContent } from "../../components/ui/ScreenContent";
-import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
-import { useEnvironments } from "../../state/environments";
 import {
   buildThreadFeed,
   createThreadFeedCache,
+  deriveThreadFeedPresentation,
   formatItemFullDetail,
   type ThreadFeedActivity,
   type ThreadFeedEntry,
+  type ThreadFeedLatestRun,
 } from "@t3tools/client-runtime/work-log/thread-feed";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  type RunId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestratorMcpProviderCapability } from "@t3tools/contracts/orchestratorMcp";
+import { markdownWithCodexArtifactTemplateNames } from "@t3tools/shared/codexArtifactTemplatesMarkdown";
+import * as Cause from "effect/Cause";
+import { T, useGT, useLocale, useMessages } from "gt-react-native";
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import type * as React from "react";
+import {
+  AppState,
+  Image,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  TextInput,
+  View,
+} from "react-native";
+import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { AppBar } from "../../components/ui/AppBar";
+import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
+import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
+import { ScreenContent } from "../../components/ui/ScreenContent";
+import {
+  pickComposerFiles,
+  pickComposerImages,
+  type ComposerMediaSource,
+  type DraftComposerAttachment,
+} from "../../lib/composerImages";
+import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
+import { useEnvironments } from "../../state/environments";
+import { useLinkedRemoteCatalogs } from "../../state/linkedRemoteCatalogs";
 import { useConnectLinkedEnvironment, useLinkedThreadView } from "../../state/linkedThread";
 import { peerLinkEnvironment } from "../../state/peerLinks";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
-import type { LinkedThreadRouteParams } from "./linkedThreadRoute";
+import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
+import { useWorkspacePaneState } from "../layout/AdaptiveWorkspaceLayout";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
+import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
+import { LinkedThreadModelPickerModal } from "./LinkedThreadModelPickerModal";
+import { linkedThreadRouteParams, type LinkedThreadRouteParams } from "./linkedThreadRoute";
 import { ReadOnlyComposerBar } from "./ReadOnlyComposerBar";
 import { ThreadInspectorHeader, type ThreadInspectorPresentation } from "./thread-inspector-header";
 import { CommandOutputNotice } from "./thread-command-output";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
+
+function makeMobileRequestId(): string {
+  return `mobile-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function activityIconName(icon: ThreadFeedActivity["icon"]): AppSymbolName {
+  switch (icon) {
+    case "command":
+      return "terminal";
+    case "edit":
+      return "pencil";
+    case "eye":
+      return "doc.text";
+    case "search":
+      return "magnifyingglass";
+    case "globe":
+    case "browser":
+      return "globe";
+    case "agent":
+      return "person.2";
+    case "alert":
+    case "warning":
+      return "exclamationmark.triangle";
+    case "check":
+      return "checkmark.circle";
+    case "stop":
+      return "stop.fill";
+    default:
+      return "wrench.and.screwdriver";
+  }
+}
+
+async function readAttachmentAsBase64(
+  attachment: DraftComposerAttachment,
+): Promise<PeerLinkRemoteUploadAttachment | null> {
+  if (attachment.type === "image" && attachment.dataUrl) {
+    const comma = attachment.dataUrl.indexOf(",");
+    if (comma >= 0) {
+      const dataBase64 = attachment.dataUrl.slice(comma + 1).trim();
+      if (dataBase64.length > 0) {
+        return {
+          type: "image",
+          name: TrimmedNonEmptyString.make(attachment.name.trim() || "image.jpg"),
+          mimeType: TrimmedNonEmptyString.make(attachment.mimeType || "image/jpeg"),
+          dataBase64: TrimmedNonEmptyString.make(dataBase64),
+        };
+      }
+    }
+  }
+  const uri =
+    attachment.type === "image"
+      ? (attachment.fileUri ?? attachment.previewUri)
+      : attachment.fileUri;
+  if (!uri) return null;
+  const { File } = await import("expo-file-system");
+  const dataBase64 = await new File(uri).base64();
+  if (!dataBase64 || dataBase64.trim().length === 0) return null;
+  return {
+    type: attachment.type,
+    name: TrimmedNonEmptyString.make(attachment.name.trim() || "attachment"),
+    mimeType: TrimmedNonEmptyString.make(
+      attachment.mimeType ||
+        (attachment.type === "image" ? "image/jpeg" : "application/octet-stream"),
+    ),
+    dataBase64: TrimmedNonEmptyString.make(dataBase64),
+  };
+}
 
 function ActivityRow(props: {
   readonly activity: ThreadFeedActivity;
@@ -83,8 +196,6 @@ function ActivityRow(props: {
   );
   const fetchedItem = fetched.data?.item ?? null;
   const shownItem = fetchedItem ?? row.item;
-  // A command or tool call reads as what was called, as on the thread screen; only an item with
-  // no call to show falls back to its full detail.
   const call = !open
     ? null
     : shownItem.type === "command_execution"
@@ -128,24 +239,42 @@ function ActivityRow(props: {
         accessibilityState={{ expanded: open }}
         disabled={!activity.canExpand}
         onPress={() => setOpen(!open)}
-        className={open ? "min-h-[44px] justify-center active:opacity-70" : "active:opacity-70"}
+        className="py-0.5 active:opacity-70"
       >
-        <Text
-          numberOfLines={open ? undefined : 1}
-          className={`font-mono text-xs ${activity.status === "failure" ? "text-danger-foreground" : "text-foreground-muted"}`}
-        >
-          {activity.summary}
-        </Text>
+        <View className="flex-row items-center gap-1.5">
+          <SymbolView
+            name={activityIconName(activity.icon)}
+            size={12}
+            tintColorClassName={
+              activity.status === "failure" ? "accent-danger-foreground" : "accent-icon-subtle"
+            }
+            type="monochrome"
+          />
+          <Text
+            numberOfLines={open ? undefined : 1}
+            className={`flex-1 font-mono text-xs ${activity.status === "failure" ? "text-danger-foreground" : "text-foreground-muted"}`}
+          >
+            {activity.summary}
+          </Text>
+          {activity.canExpand ? (
+            <SymbolView
+              name={open ? "chevron.down" : "chevron.right"}
+              size={10}
+              tintColorClassName="accent-icon-subtle"
+              type="monochrome"
+            />
+          ) : null}
+        </View>
       </Pressable>
       {body ? (
-        <View className="mt-1 rounded-lg bg-subtle p-2">
+        <View className="mt-1.5 rounded-xl bg-subtle p-2.5">
           <Text selectable className="font-mono text-xs text-foreground-muted">
             {body}
           </Text>
         </View>
       ) : null}
       {output ? (
-        <View className="mt-1 rounded-lg bg-subtle p-2">
+        <View className="mt-1.5 rounded-xl bg-subtle p-2.5">
           <Text selectable className="font-mono text-xs text-foreground-muted">
             {output}
           </Text>
@@ -163,27 +292,86 @@ function ActivityRow(props: {
   );
 }
 
-/**
- * One entry of the thread's feed, as the thread screen's own feed model has it. Only reading
- * rows are drawn: what needs the thread's environment (files, visuals, apps) is left out.
- */
 function LinkedThreadEntry(props: {
   readonly entry: ThreadFeedEntry;
   readonly target: LinkedThreadTarget;
+  readonly canFork: boolean;
+  readonly onToggleTurnFold: (runId: RunId) => void;
+  readonly onToggleWorkGroup: (groupId: string) => void;
+  readonly onForkFromRun: (runId: RunId) => void;
 }) {
   const { entry } = props;
+  const gt = useGT();
   const styles = useMarkdownPreviewStyles();
   const m = useMessages();
+
+  if (entry.type === "run-fold") {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: entry.expanded }}
+        onPress={() => props.onToggleTurnFold(entry.runId)}
+        className="flex-row items-center gap-1.5 border-b border-border-subtle py-2 active:opacity-70"
+      >
+        {entry.workingSince ? (
+          <AppActivityIndicator size="small" />
+        ) : (
+          <SymbolView
+            name={entry.expanded ? "chevron.down" : "chevron.right"}
+            size={12}
+            tintColorClassName="accent-icon-subtle"
+            type="monochrome"
+          />
+        )}
+        <Text numberOfLines={1} className="flex-1 font-t3-medium text-xs text-foreground-muted">
+          {entry.label}
+        </Text>
+      </Pressable>
+    );
+  }
+
+  if (entry.type === "work-toggle") {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: entry.expanded }}
+        onPress={() => props.onToggleWorkGroup(entry.groupId)}
+        className="flex-row items-center gap-1.5 py-1 active:opacity-70"
+      >
+        <SymbolView
+          name={entry.expanded ? "chevron.down" : "chevron.right"}
+          size={11}
+          tintColorClassName="accent-icon-subtle"
+          type="monochrome"
+        />
+        <Text numberOfLines={1} className="flex-1 font-t3-medium text-xs text-foreground-muted">
+          {entry.summary}
+        </Text>
+      </Pressable>
+    );
+  }
+
+  if (entry.type === "thinking") {
+    return (
+      <View className="flex-row items-center gap-2 py-1">
+        <AppActivityIndicator size="small" />
+        <Text className="font-t3-medium text-xs text-foreground-muted">
+          {entry.providerStartingLabel ?? entry.label ?? gt`Thinking…`}
+        </Text>
+      </View>
+    );
+  }
+
   if (entry.type === "activity-group") {
     return (
-      <View className="gap-1.5">
+      <View className="gap-1.5 pl-1">
         {entry.activities.map((activity) => (
           <ActivityRow key={activity.id} activity={activity} target={props.target} />
         ))}
       </View>
     );
   }
-  // A message the agent sent with a tool reads as its own words, as on the thread screen.
+
   if (entry.type === "sent-message") {
     return (
       <SelectableMarkdownText
@@ -192,18 +380,70 @@ function LinkedThreadEntry(props: {
       />
     );
   }
-  if (entry.type !== "message" || entry.message.text.trim() === "") return null;
-  return entry.message.role === "user" ? (
-    <View className="max-w-[88%] self-end rounded-2xl bg-user-bubble px-3.5 py-2.5">
-      <Text selectable className="text-sm text-user-bubble-foreground">
-        {entry.message.text}
-      </Text>
+
+  if (entry.type !== "message") return null;
+  if (entry.message.text.trim() === "" && entry.message.attachments.length === 0) return null;
+
+  if (entry.message.role === "user") {
+    return (
+      <View className="max-w-[88%] self-end gap-1.5 rounded-2xl bg-user-bubble px-3.5 py-2.5">
+        {entry.message.attachments.length > 0 ? (
+          <View className="flex-row flex-wrap gap-1.5">
+            {entry.message.attachments.map((att) => (
+              <View
+                key={att.id}
+                className="flex-row items-center gap-1 rounded-lg bg-black/15 px-2 py-1"
+              >
+                <SymbolView
+                  name={att.type === "image" ? "photo" : "doc"}
+                  size={12}
+                  tintColorClassName="accent-user-bubble-foreground"
+                  type="monochrome"
+                />
+                <Text
+                  numberOfLines={1}
+                  className="max-w-[160px] text-xs text-user-bubble-foreground"
+                >
+                  {att.name}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {entry.message.text.trim() !== "" ? (
+          <Text selectable className="text-sm text-user-bubble-foreground">
+            {entry.message.text}
+          </Text>
+        ) : null}
+      </View>
+    );
+  }
+
+  const runId = entry.message.runId;
+  return (
+    <View className="gap-1">
+      <SelectableMarkdownText
+        markdown={markdownWithCodexArtifactTemplateNames(entry.message.text, m)}
+        textStyle={styles.nativeTextStyle}
+      />
+      {props.canFork && runId !== null && !entry.message.streaming ? (
+        <View className="flex-row items-center justify-end pt-0.5">
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => props.onForkFromRun(runId)}
+            className="flex-row items-center gap-1 rounded-full px-2 py-1 active:opacity-60"
+          >
+            <SymbolView
+              name="arrow.triangle.branch"
+              size={11}
+              tintColorClassName="accent-icon-subtle"
+              type="monochrome"
+            />
+            <Text className="text-[11px] text-foreground-muted">{gt`Fork`}</Text>
+          </Pressable>
+        </View>
+      ) : null}
     </View>
-  ) : (
-    <SelectableMarkdownText
-      markdown={markdownWithCodexArtifactTemplateNames(entry.message.text, m)}
-      textStyle={styles.nativeTextStyle}
-    />
   );
 }
 
@@ -232,14 +472,8 @@ function FailureCard(props: {
   );
 }
 
-/**
- * Stands where a composer would: the thread takes no messages from here. `action` is the one way
- * forward it offers, and `notice` what came of it.
- */
 function LinkedThreadComposer(props: {
-  /** The linked environment the thread is on. */
   readonly label: string;
-  /** The environment that reads it. */
   readonly via: string;
   readonly working: boolean;
   readonly action?: React.ReactNode;
@@ -273,15 +507,6 @@ const subscribeAppState = (onChange: () => void) => {
 };
 const appIsActive = () => AppState.currentState === "active";
 const nowTimestampMs = () => performance.now();
-
-/**
- * A linked environment's thread, read through the environment this app is connected to. The app
- * never connects to the linked one, so the view only reads. It shows in the inspector, where
- * `presentation` maximizes it, or as its own screen, where `presentation` closes it.
- */
-function makeMobileRequestId(): string {
-  return `mobile-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
 
 function LinkedMobileQuestionCard(props: {
   readonly question: LinkedThreadPendingQuestion;
@@ -347,21 +572,99 @@ function LinkedMobileQuestionCard(props: {
   );
 }
 
+interface QueuedRemoteItem {
+  readonly queuedRunId: RunId;
+  readonly text: string;
+}
+
+function LinkedMobileQueuedTray(props: {
+  readonly items: ReadonlyArray<QueuedRemoteItem>;
+  readonly activeRunId: RunId | null;
+  readonly busyRunId: RunId | null;
+  readonly onEdit: (item: QueuedRemoteItem) => void;
+  readonly onSteer: (queuedRunId: RunId) => void;
+  readonly onCancel: (queuedRunId: RunId) => void;
+}) {
+  const gt = useGT();
+  if (props.items.length === 0) return null;
+  return (
+    <View className="gap-1.5 rounded-2xl border border-border bg-card/90 px-3 py-2">
+      <Text className="font-t3-medium text-[11px] uppercase text-foreground-muted">
+        {gt`Queued (${props.items.length})`}
+      </Text>
+      {props.items.map((item) => {
+        const busy = props.busyRunId === item.queuedRunId;
+        return (
+          <View
+            key={item.queuedRunId}
+            className="flex-row items-center gap-2 border-t border-border-subtle pt-1.5"
+          >
+            <Text numberOfLines={2} className="flex-1 text-xs text-foreground">
+              {item.text || gt`(Attachment message)`}
+            </Text>
+            <View className="flex-row items-center gap-1">
+              <Button
+                size="compact"
+                tone="text"
+                label={gt`Edit`}
+                disabled={busy}
+                onPress={() => props.onEdit(item)}
+              />
+              {props.activeRunId ? (
+                <Button
+                  size="compact"
+                  tone="secondary"
+                  label={gt`Steer`}
+                  disabled={busy}
+                  onPress={() => props.onSteer(item.queuedRunId)}
+                />
+              ) : null}
+              <Pressable
+                accessibilityLabel={gt`Cancel queued message`}
+                disabled={busy}
+                onPress={() => props.onCancel(item.queuedRunId)}
+                className="p-1 active:opacity-60"
+              >
+                <SymbolView
+                  name="xmark.circle.fill"
+                  size={16}
+                  tintColorClassName="accent-icon-subtle"
+                  type="monochrome"
+                />
+              </Pressable>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 function LinkedMobileInteractiveComposer(props: {
   readonly target: LinkedThreadTarget;
   readonly working: boolean;
+  readonly activeRunId: RunId | null;
+  readonly queuedItems: ReadonlyArray<QueuedRemoteItem>;
   readonly pendingQuestions: ReadonlyArray<LinkedThreadPendingQuestion>;
   readonly hasPendingApproval: boolean;
+  readonly currentModelLabel: string | null;
+  readonly providers: ReadonlyArray<OrchestratorMcpProviderCapability>;
+  readonly onOpenModelPicker: () => void;
   readonly notice?: React.ReactNode;
 }) {
   const { target } = props;
   const gt = useGT();
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<ReadonlyArray<DraftComposerAttachment>>([]);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [answeringId, setAnsweringId] = useState<string | null>(null);
+  const [busyQueueId, setBusyQueueId] = useState<RunId | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const sendMessage = useAtomCommand(peerLinkEnvironment.remoteSendMessage, {
+    reportFailure: false,
+  });
+  const sendAttachments = useAtomCommand(peerLinkEnvironment.remoteSendAttachments, {
     reportFailure: false,
   });
   const interruptThread = useAtomCommand(peerLinkEnvironment.remoteInterruptThread, {
@@ -370,12 +673,76 @@ function LinkedMobileInteractiveComposer(props: {
   const respondQuestion = useAtomCommand(peerLinkEnvironment.remoteRespondQuestion, {
     reportFailure: false,
   });
+  const manageQueue = useAtomCommand(peerLinkEnvironment.remoteManageQueue, {
+    reportFailure: false,
+  });
+
+  const handlePickMedia = async (source: ComposerMediaSource) => {
+    const picked = await pickComposerImages({
+      existingCount: attachments.length,
+      source,
+      resizeImages: true,
+    });
+    if (picked.error) {
+      setErrorText(picked.error);
+      return;
+    }
+    if (picked.images.length > 0) {
+      setErrorText(null);
+      setAttachments((prev) => [...prev, ...picked.images]);
+    }
+  };
+
+  const handlePickFiles = async () => {
+    const picked = await pickComposerFiles({
+      existingCount: attachments.length,
+      resizeImages: true,
+    });
+    if (picked.error) {
+      setErrorText(picked.error);
+      return;
+    }
+    if (picked.files.length > 0) {
+      setErrorText(null);
+      setAttachments((prev) => [...prev, ...picked.files]);
+    }
+  };
 
   const handleSend = async () => {
     const trimmed = draft.trim();
-    if (trimmed === "" || sending) return;
+    if ((trimmed === "" && attachments.length === 0) || sending) return;
     setSending(true);
     setErrorText(null);
+    if (attachments.length > 0) {
+      const encoded: PeerLinkRemoteUploadAttachment[] = [];
+      for (const att of attachments) {
+        const read = await readAttachmentAsBase64(att).catch(() => null);
+        if (read === null) {
+          setErrorText(gt`Could not read attachment ${att.name}.`);
+          setSending(false);
+          return;
+        }
+        encoded.push(read);
+      }
+      const sent = await sendAttachments({
+        environmentId: target.viaEnvironmentId,
+        input: {
+          environmentId: target.environmentId,
+          threadId: target.threadId,
+          ...(trimmed === "" ? {} : { message: trimmed }),
+          attachments: encoded,
+          clientRequestId: makeMobileRequestId(),
+        },
+      });
+      setSending(false);
+      if (sent._tag === "Success") {
+        setDraft("");
+        setAttachments([]);
+      } else {
+        setErrorText(Cause.pretty(sent.cause));
+      }
+      return;
+    }
     const sent = await sendMessage({
       environmentId: target.viaEnvironmentId,
       input: {
@@ -413,9 +780,79 @@ function LinkedMobileInteractiveComposer(props: {
     }
   };
 
+  const handleEditQueued = (item: QueuedRemoteItem) => {
+    Dialog.prompt({
+      title: gt`Edit queued message`,
+      initialValue: item.text,
+      confirmText: gt`Save`,
+      onConfirm: (nextText) => {
+        const trimmed = nextText.trim();
+        if (trimmed === "" || trimmed === item.text) return;
+        setBusyQueueId(item.queuedRunId);
+        void manageQueue({
+          environmentId: target.viaEnvironmentId,
+          input: {
+            environmentId: target.environmentId,
+            threadId: target.threadId,
+            action: "edit",
+            queuedRunId: item.queuedRunId,
+            text: trimmed,
+          },
+        }).then((result) => {
+          setBusyQueueId(null);
+          if (result._tag === "Failure") setErrorText(Cause.pretty(result.cause));
+        });
+      },
+    });
+  };
+
+  const handleSteerQueued = (queuedRunId: RunId) => {
+    if (!props.activeRunId) return;
+    setBusyQueueId(queuedRunId);
+    void manageQueue({
+      environmentId: target.viaEnvironmentId,
+      input: {
+        environmentId: target.environmentId,
+        threadId: target.threadId,
+        action: "promote_to_steer",
+        queuedRunId,
+        targetRunId: props.activeRunId,
+      },
+    }).then((result) => {
+      setBusyQueueId(null);
+      if (result._tag === "Failure") setErrorText(Cause.pretty(result.cause));
+    });
+  };
+
+  const handleCancelQueued = (queuedRunId: RunId) => {
+    setBusyQueueId(queuedRunId);
+    void manageQueue({
+      environmentId: target.viaEnvironmentId,
+      input: {
+        environmentId: target.environmentId,
+        threadId: target.threadId,
+        action: "cancel",
+        queuedRunId,
+      },
+    }).then((result) => {
+      setBusyQueueId(null);
+      if (result._tag === "Failure") setErrorText(Cause.pretty(result.cause));
+    });
+  };
+
+  const canSend = !sending && (draft.trim() !== "" || attachments.length > 0);
+
   return (
     <View className="gap-2">
       {props.notice}
+      <LinkedMobileQueuedTray
+        items={props.queuedItems}
+        activeRunId={props.activeRunId}
+        busyRunId={busyQueueId}
+        onEdit={handleEditQueued}
+        onSteer={handleSteerQueued}
+        onCancel={handleCancelQueued}
+      />
       {props.hasPendingApproval ? (
         <View className="rounded-2xl border border-warning-border bg-warning/15 px-3 py-2">
           <Text className="text-xs text-foreground">
@@ -448,7 +885,53 @@ function LinkedMobileInteractiveComposer(props: {
         />
       ))}
       {errorText ? <Text className="px-1 text-xs text-danger-foreground">{errorText}</Text> : null}
-      <View className="gap-2 rounded-2xl border border-border bg-card p-2.5">
+      <View className="gap-2 rounded-3xl border border-border bg-card px-3 py-2">
+        {attachments.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerClassName="gap-2 py-1"
+          >
+            {attachments.map((att) => (
+              <View
+                key={att.id}
+                className="flex-row items-center gap-1.5 rounded-xl border border-border-subtle bg-subtle px-2 py-1"
+              >
+                {att.type === "image" ? (
+                  <Image
+                    source={{ uri: att.previewUri }}
+                    className="size-7 rounded-md"
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <SymbolView
+                    name="doc"
+                    size={14}
+                    tintColorClassName="accent-icon"
+                    type="monochrome"
+                  />
+                )}
+                <Text numberOfLines={1} className="max-w-[120px] text-xs text-foreground">
+                  {att.name}
+                </Text>
+                <Pressable
+                  accessibilityLabel={gt`Remove attachment`}
+                  onPress={() =>
+                    setAttachments((prev) => prev.filter((item) => item.id !== att.id))
+                  }
+                  className="p-0.5 active:opacity-60"
+                >
+                  <SymbolView
+                    name="xmark.circle.fill"
+                    size={15}
+                    tintColorClassName="accent-icon-subtle"
+                    type="monochrome"
+                  />
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
+        ) : null}
         <TextInput
           multiline
           value={draft}
@@ -458,33 +941,82 @@ function LinkedMobileInteractiveComposer(props: {
               ? gt`Send a follow-up on ${{ label: target.label }}…`
               : gt`Message ${{ label: target.label }}…`
           }
-          className="max-h-28 min-h-10 px-1.5 py-1 text-sm text-foreground"
+          className="max-h-32 min-h-10 px-1.5 py-1 text-base text-foreground"
         />
         <View className="flex-row items-center justify-between gap-2">
-          <Text numberOfLines={1} className="flex-1 text-xs text-foreground-muted">
-            {props.working
-              ? gt`On ${{ label: target.label }} · Working`
-              : gt`On ${{ label: target.label }}`}
-          </Text>
+          <View className="min-w-0 flex-1 flex-row items-center gap-1">
+            <ComposerAttachmentButton
+              disabled={sending}
+              supportsFiles
+              onPickMedia={handlePickMedia}
+              onPickFiles={handlePickFiles}
+            />
+            {props.providers.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={props.onOpenModelPicker}
+                className="max-w-[68%] flex-row items-center gap-1 rounded-full bg-subtle px-2.5 py-1.5 active:opacity-70"
+              >
+                <Text numberOfLines={1} className="shrink font-t3-medium text-xs text-foreground">
+                  {props.currentModelLabel ?? gt`Model`}
+                </Text>
+                <SymbolView
+                  name="chevron.down"
+                  size={10}
+                  tintColorClassName="accent-icon-subtle"
+                  type="monochrome"
+                />
+              </Pressable>
+            ) : (
+              <Text numberOfLines={1} className="flex-1 text-xs text-foreground-muted">
+                {props.working
+                  ? gt`On ${{ label: target.label }} · Working`
+                  : gt`On ${{ label: target.label }}`}
+              </Text>
+            )}
+          </View>
           <View className="flex-row items-center gap-1.5">
             {props.working ? (
-              <Button
-                size="compact"
-                tone="secondary"
-                label={gt`Stop`}
-                loading={stopping}
+              <Pressable
+                accessibilityLabel={gt`Stop`}
+                accessibilityRole="button"
                 disabled={stopping}
                 onPress={() => void handleStop()}
-              />
+                className="size-9 items-center justify-center rounded-full bg-secondary active:opacity-70 disabled:opacity-50"
+              >
+                {stopping ? (
+                  <AppActivityIndicator size="small" />
+                ) : (
+                  <SymbolView
+                    name="stop.fill"
+                    size={13}
+                    tintColorClassName="accent-foreground"
+                    type="monochrome"
+                  />
+                )}
+              </Pressable>
             ) : null}
-            <Button
-              size="compact"
-              tone="primary"
-              label={gt`Send`}
-              loading={sending}
-              disabled={sending || draft.trim() === ""}
+            <Pressable
+              accessibilityLabel={gt`Send`}
+              accessibilityRole="button"
+              disabled={!canSend}
               onPress={() => void handleSend()}
-            />
+              className={`size-9 items-center justify-center rounded-full active:opacity-70 ${
+                canSend ? "bg-primary" : "bg-subtle opacity-50"
+              }`}
+            >
+              {sending ? (
+                <AppActivityIndicator size="small" />
+              ) : (
+                <SymbolView
+                  name="arrow.up"
+                  size={16}
+                  weight="semibold"
+                  tintColorClassName={canSend ? "accent-primary-foreground" : "accent-icon-subtle"}
+                  type="monochrome"
+                />
+              )}
+            </Pressable>
           </View>
         </View>
       </View>
@@ -502,7 +1034,11 @@ export function LinkedThreadView(props: {
   const m = useMessages();
   const locale = useLocale();
   const navigation = useNavigation();
-  const presentation = props.presentation ?? { onClose: () => navigation.goBack() };
+  const goBack = useWorkspaceBackNavigation();
+  const { panes } = useWorkspacePaneState();
+  const selectDetail = useSelectWorkspaceDetail();
+  const registry = useContext(RegistryContext);
+  const presentation = props.presentation ?? { onClose: () => goBack() };
   const inInspector = "onMaximize" in presentation;
   const insets = useSafeAreaInsets();
   const viaEnvironment = useEnvironments().environments.find(
@@ -521,15 +1057,37 @@ export function LinkedThreadView(props: {
         })
       : null,
   );
-  // The stream runs only while this screen is the one being looked at.
+  const linkedRemote = useLinkedRemoteCatalogs();
+  const remoteEnvInfo = linkedRemote.viaByEnvironmentId.get(target.environmentId);
+  const catalog = catalogQuery.data ?? remoteEnvInfo?.catalog ?? null;
+  const providers = catalog?.providers ?? [];
+
   const focused = useIsFocused();
   const appActive = useSyncExternalStore(subscribeAppState, appIsActive);
   const { view, error, retry } = useLinkedThreadView(target, focused && appActive);
   const projection = view?.thread.projection ?? null;
   const label = target.label;
   const failure = error === null ? null : linkedThreadFailure(error, { via, label }, m);
+
+  const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<RunId>>(() => new Set());
+  const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [savingModel, setSavingModel] = useState(false);
+
+  const configureThread = useAtomCommand(peerLinkEnvironment.remoteConfigureThread, {
+    reportFailure: false,
+  });
+  const manageThread = useAtomCommand(peerLinkEnvironment.remoteManageThread, {
+    reportFailure: false,
+  });
+  const forkThread = useAtomCommand(peerLinkEnvironment.remoteForkThread, {
+    reportFailure: false,
+  });
+
   const [feedCache] = useState(() => createThreadFeedCache());
-  const feed =
+  const baseFeed =
     projection === null
       ? []
       : buildThreadFeed(projection.visibleTurnItems, {
@@ -539,8 +1097,280 @@ export function LinkedThreadView(props: {
           resolve: m,
           locale,
         });
+
+  const working = projection !== null && isLinkedThreadWorking(projection);
+  const latestProjectionRun = projection?.runs.at(-1) ?? null;
+  const latestRun: ThreadFeedLatestRun | null =
+    latestProjectionRun === null
+      ? null
+      : {
+          runId: latestProjectionRun.id,
+          status: latestProjectionRun.status,
+          startedAt: latestProjectionRun.startedAt ? String(latestProjectionRun.startedAt) : null,
+          completedAt: latestProjectionRun.completedAt
+            ? String(latestProjectionRun.completedAt)
+            : null,
+        };
+  const activeWorkStartedAt = working
+    ? (latestRun?.startedAt ??
+      (latestProjectionRun?.requestedAt ? String(latestProjectionRun.requestedAt) : null))
+    : null;
+  const presentedFeed =
+    projection === null
+      ? []
+      : deriveThreadFeedPresentation(
+          baseFeed,
+          latestRun,
+          expandedTurnIds,
+          expandedWorkGroupIds,
+          activeWorkStartedAt,
+          false,
+          feedCache,
+          {
+            environmentId: target.environmentId,
+            toolCallVisibility: "showAll",
+            revealedMessageId: null,
+          },
+          m,
+          locale,
+        );
+
+  const queuedItems: ReadonlyArray<QueuedRemoteItem> = (() => {
+    if (!projection) return [];
+    const messageById = new Map(projection.messages.map((msg) => [msg.id, msg]));
+    return projection.runs
+      .filter((run) => run.status === "queued")
+      .map((run) => ({
+        queuedRunId: run.id,
+        text: messageById.get(run.userMessageId)?.text ?? "",
+      }));
+  })();
+
+  const activeRunId =
+    projection?.runs.find(
+      (run) =>
+        run.status === "running" ||
+        run.status === "starting" ||
+        run.status === "waiting" ||
+        run.status === "preparing",
+    )?.id ?? null;
+
+  const catalogThread = catalog?.threads.find((t) => t.threadId === target.threadId) ?? null;
+  const projectName =
+    catalog?.projects.find(
+      (p) => p.projectId === (projection?.thread.projectId ?? catalogThread?.projectId),
+    )?.title ?? null;
+
+  const currentModelSelection = projection?.thread.modelSelection ?? null;
+  const currentModelLabel = (() => {
+    const modelId = currentModelSelection?.model ?? catalogThread?.model ?? null;
+    if (!modelId) return null;
+    for (const provider of providers) {
+      if (
+        currentModelSelection &&
+        provider.providerInstanceId !== currentModelSelection.instanceId
+      ) {
+        continue;
+      }
+      const match = provider.models.find((entry) => entry.id === modelId);
+      if (match) return match.label ?? match.id;
+    }
+    return modelId;
+  })();
+
+  const writeAccess =
+    offersBridge && canOperate
+      ? linkedThreadWriteAccess({ access: catalog?.access, projection })
+      : "read_only";
+  const writable = writeAccess === "writable" && projection !== null;
+
+  const runManageAction = async (
+    action: PeerLinkRemoteManageThreadAction,
+    extra?: {
+      readonly title?: string;
+      readonly snoozedUntil?: string;
+      readonly popAfter?: boolean;
+    },
+  ) => {
+    const result = await manageThread({
+      environmentId: target.viaEnvironmentId,
+      input: {
+        environmentId: target.environmentId,
+        threadId: target.threadId,
+        action,
+        ...(extra?.title ? { title: TrimmedNonEmptyString.make(extra.title) } : {}),
+        ...(extra?.snoozedUntil ? { snoozedUntil: IsoDateTime.make(extra.snoozedUntil) } : {}),
+      },
+    });
+    if (result._tag === "Failure") {
+      Dialog.alert(gt`Action failed`, Cause.pretty(result.cause));
+      return;
+    }
+    registry.refresh(
+      peerLinkEnvironment.remoteCatalog({
+        environmentId: target.viaEnvironmentId,
+        input: { environmentId: target.environmentId, refresh: true },
+      }),
+    );
+    if (extra?.popAfter) {
+      goBack();
+    }
+  };
+
+  const handleFork = async (runId?: RunId) => {
+    const result = await forkThread({
+      environmentId: target.viaEnvironmentId,
+      input: {
+        environmentId: target.environmentId,
+        threadId: target.threadId,
+        ...(runId === undefined ? {} : { runId }),
+      },
+    });
+    if (result._tag === "Failure") {
+      Dialog.alert(gt`Could not fork thread`, Cause.pretty(result.cause));
+      return;
+    }
+    const nextParams = linkedThreadRouteParams(
+      { environmentId: target.environmentId, threadId: result.value.targetThreadId },
+      { viaEnvironmentId: target.viaEnvironmentId, label: target.label },
+      projection?.thread.title ?? target.title ?? null,
+    );
+    if (inInspector) {
+      navigation.dispatch(StackActions.push("LinkedThread", nextParams));
+    } else {
+      selectDetail({ name: "LinkedThread", params: nextParams });
+    }
+  };
+
+  const handleSelectModel = async (selection: ModelSelection) => {
+    setSavingModel(true);
+    const result = await configureThread({
+      environmentId: target.viaEnvironmentId,
+      input: {
+        environmentId: target.environmentId,
+        threadId: target.threadId,
+        modelSelection: selection,
+      },
+    });
+    setSavingModel(false);
+    if (result._tag === "Failure") {
+      Dialog.alert(gt`Could not switch model`, Cause.pretty(result.cause));
+      return;
+    }
+    setModelPickerOpen(false);
+  };
+
+  const linkedPullRequests = catalogThread?.pullRequests ?? [];
+  const headerTitle = projection?.thread.title || target.title || gt`Thread on ${{ label }}`;
+  const headerSubtitle = projectName ? `${projectName} · ${label}` : label;
+
+  const titleMenuItems: AppBarMenuItem[] = [];
+  if (writable && projection) {
+    const isPinned = projection.thread.pinnedAt != null;
+    const isSettled = projection.thread.settledAt != null;
+    const isSnoozed = projection.thread.snoozedUntil != null;
+    titleMenuItems.push({
+      id: isPinned ? "unpin" : "pin",
+      title: isPinned
+        ? gt({ context: "verb, thread action" })`Unpin`
+        : gt({ context: "verb, thread action" })`Pin`,
+      icon: isPinned ? "pin.slash" : "pin",
+      onPress: () => void runManageAction(isPinned ? "unpin" : "pin"),
+    });
+    titleMenuItems.push({
+      id: isSnoozed ? "unsnooze" : isSettled ? "unsettle" : "settle",
+      title: isSnoozed
+        ? gt`Wake thread`
+        : isSettled
+          ? gt({ context: "verb, thread action" })`Un-settle`
+          : gt({ context: "verb, thread action" })`Settle`,
+      icon: isSnoozed ? "clock" : isSettled ? "arrow.uturn.backward" : "checkmark",
+      onPress: () =>
+        void runManageAction(isSnoozed ? "unsnooze" : isSettled ? "unsettle" : "settle"),
+    });
+    titleMenuItems.push({
+      id: "rename",
+      title: gt`Rename`,
+      icon: "pencil",
+      onPress: () => {
+        Dialog.prompt({
+          title: gt`Rename thread`,
+          initialValue: projection.thread.title,
+          confirmText: gt({ context: "verb, confirms renaming a thread" })`Rename`,
+          onConfirm: (nextTitle) => {
+            const trimmed = nextTitle.trim();
+            if (trimmed !== "" && trimmed !== projection.thread.title) {
+              void runManageAction("rename", { title: trimmed });
+            }
+          },
+        });
+      },
+    });
+    titleMenuItems.push({
+      id: "regenerate_title",
+      title: gt`Regenerate title`,
+      icon: "arrow.clockwise",
+      onPress: () => void runManageAction("regenerate_title"),
+    });
+    titleMenuItems.push({
+      id: "archive",
+      title: gt`Archive`,
+      icon: "archivebox",
+      destructive: true,
+      onPress: () => void runManageAction("archive", { popAfter: true }),
+    });
+  }
+
+  const headerActions: AppBarAction[] = [];
+  const headerMenus: AppBarMenu[] = [];
+
+  if (linkedPullRequests.length > 0) {
+    headerMenus.push({
+      title: gt`Pull requests`,
+      icon: PullRequestGlyph.pullRequest,
+      items: linkedPullRequests.map((pr) => ({
+        id: `${pr.repository}#${pr.number}`,
+        title: `#${pr.number}${pr.state ? ` · ${pr.state}` : ""}`,
+        subtitle: pr.repository,
+        icon: "arrow.up.right",
+        onPress: () => void Linking.openURL(pr.url),
+      })),
+    });
+  }
+
+  const overflowItems: AppBarMenuItem[] = [];
+  if (writable && providers.length > 0) {
+    overflowItems.push({
+      id: "model",
+      title: gt`Switch model`,
+      subtitle: currentModelLabel ?? undefined,
+      icon: "slider.horizontal.3",
+      onPress: () => setModelPickerOpen(true),
+    });
+  }
+  if (writable) {
+    overflowItems.push({
+      id: "fork",
+      title: gt`Fork / Side chat`,
+      icon: "arrow.triangle.branch",
+      onPress: () => void handleFork(),
+    });
+  }
+  overflowItems.push({
+    id: "refresh",
+    title: gt`Refresh`,
+    icon: "arrow.clockwise",
+    onPress: retry,
+  });
+  if (overflowItems.length > 0) {
+    headerMenus.push({
+      title: gt`Thread actions`,
+      icon: "ellipsis",
+      items: overflowItems,
+    });
+  }
+
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  // Follows new items only while the reader is already at the end.
   const atEnd = useRef(true);
   const showHistoryError =
     view !== null && view.thread.historyCursor !== null && view.history.failed;
@@ -589,7 +1419,7 @@ export function LinkedThreadView(props: {
         hasMoreHistory: view.thread.historyCursor !== null,
         loading: view.history.loading,
         error: showHistoryError ? "failed" : null,
-        leadingItemId: view.thread.historyCursor ?? feed[0]?.id ?? null,
+        leadingItemId: view.thread.historyCursor ?? baseFeed[0]?.id ?? null,
         gaps: [],
       },
     });
@@ -640,7 +1470,7 @@ export function LinkedThreadView(props: {
   );
   const historyHasMore = view?.thread.historyCursor != null;
   const historyLoading = view?.history.loading ?? false;
-  const historyLeadingItemId = view?.thread.historyCursor ?? feed[0]?.id ?? null;
+  const historyLeadingItemId = view?.thread.historyCursor ?? baseFeed[0]?.id ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the imperative scroll history auto-loader with linked thread history changes
   useEffect(
     () =>
@@ -653,7 +1483,6 @@ export function LinkedThreadView(props: {
       }),
     [historyHasMore, historyLeadingItemId, historyLoading, linkedThreadKey, showHistoryError],
   );
-  const working = projection !== null && isLinkedThreadWorking(projection);
   const connection = useConnectLinkedEnvironment(target);
   const connectState = connection.state;
   const openThread = useOpenLinkedThread();
@@ -685,20 +1514,75 @@ export function LinkedThreadView(props: {
       navigation.dispatch(StackActions.replace("ConnectionsNew", { linked: target.environmentId }));
     }
   };
+
+  const toggleTurnFold = (runId: RunId) => {
+    setExpandedTurnIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(runId)) next.delete(runId);
+      else next.add(runId);
+      return next;
+    });
+  };
+  const toggleWorkGroup = (groupId: string) => {
+    setExpandedWorkGroupIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  };
+
+  const connectNotice =
+    connectState.phase === "connecting" ? (
+      <Text accessibilityLiveRegion="polite" className="px-2 text-xs text-foreground-muted">
+        {gt`Connecting to ${{ environment: label }}...`}
+      </Text>
+    ) : connectState.phase === "unreachable" ? (
+      <View
+        accessibilityLiveRegion="polite"
+        className="gap-1 rounded-2xl border border-danger-border bg-danger px-3.5 py-3"
+      >
+        <Text className="font-t3-medium text-sm text-danger-foreground">
+          {gt`${{ label: connectState.label }} is not reachable from this device`}
+        </Text>
+        <Text className="text-sm text-danger-foreground">
+          <T>
+            Join a network it is on, such as its Tailscale network, and try again. You can keep
+            reading here.
+          </T>
+        </Text>
+      </View>
+    ) : null;
+
   return (
-    <View collapsable={false} className={inInspector ? "flex-1 bg-screen" : "flex-1 bg-sheet"}>
-      <ThreadInspectorHeader
-        {...presentation}
-        title={projection?.thread.title || target.title || gt`Thread on ${{ label }}`}
-      />
+    <View collapsable={false} className="flex-1 bg-screen">
+      {inInspector ? (
+        <ThreadInspectorHeader {...presentation} title={headerTitle} />
+      ) : (
+        <AppBar
+          title={headerTitle}
+          titleMenu={
+            titleMenuItems.length > 0
+              ? { items: titleMenuItems, paneWidth: panes.contentPaneWidth }
+              : undefined
+          }
+          subtitle={headerSubtitle}
+          subtitleAccent={working}
+          onBackToList={goBack}
+          actions={headerActions}
+          menus={headerMenus}
+          hideBottomBorder
+        />
+      )}
       <ScreenContent>
         <ScrollView
           ref={scroll}
           nestedScrollEnabled
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
-          contentContainerClassName="gap-3 px-5 pb-3 pt-3"
-          // An earlier page lands above what is being read without moving it.
+          contentContainerClassName="gap-3 px-4 pb-4 pt-3"
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           scrollEventThrottle={16}
           onLayout={({ nativeEvent }) => {
@@ -751,7 +1635,7 @@ export function LinkedThreadView(props: {
               contentSize: contentHeight + contentInsetsRef.current.bottom,
             };
             if (view === null || projection === null) return;
-            const firstFeedId = feed[0]?.id ?? null;
+            const firstFeedId = baseFeed[0]?.id ?? null;
             const currentHistoryCursor = view.thread.historyCursor;
             const historyPrepended =
               (previousFeedStartIdRef.current !== null &&
@@ -761,7 +1645,6 @@ export function LinkedThreadView(props: {
                 currentHistoryCursor !== previousHistoryCursorRef.current);
             previousFeedStartIdRef.current = firstFeedId;
             previousHistoryCursorRef.current = currentHistoryCursor;
-            // A page error can resize the top of a short feed whose reader is also near the end.
             const historyErrorChanged = lastLayoutHadHistoryError.current !== showHistoryError;
             lastLayoutHadHistoryError.current = showHistoryError;
             if (historyAutoLoadRef.current.phase === "settling") {
@@ -826,63 +1709,47 @@ export function LinkedThreadView(props: {
                   ) : null}
                 </View>
               ) : null}
-              {feed.length === 0 ? (
+              {presentedFeed.length === 0 ? (
                 <Text className="text-sm text-foreground-muted">
                   <T>Nothing in this thread yet.</T>
                 </Text>
               ) : null}
-              {feed.map((entry) => (
-                <LinkedThreadEntry key={entry.id} entry={entry} target={target} />
+              {presentedFeed.map((entry) => (
+                <LinkedThreadEntry
+                  key={entry.id}
+                  entry={entry}
+                  target={target}
+                  canFork={writable}
+                  onToggleTurnFold={toggleTurnFold}
+                  onToggleWorkGroup={toggleWorkGroup}
+                  onForkFromRun={(runId) => void handleFork(runId)}
+                />
               ))}
               {failure === null ? null : <FailureCard failure={failure} stale onRetry={retry} />}
             </>
           )}
         </ScrollView>
-        <View
-          className="gap-2 px-3 pt-1.5"
-          style={{ paddingBottom: Math.max(insets.bottom, 10) + 6 }}
+        <KeyboardStickyView
+          offset={{ closed: 0, opened: Platform.OS === "ios" ? insets.bottom : 0 }}
         >
-          {(() => {
-            const writeAccess =
-              offersBridge && canOperate
-                ? linkedThreadWriteAccess({ access: catalogQuery.data?.access, projection })
-                : "read_only";
-            const connectNotice =
-              connectState.phase === "connecting" ? (
-                <Text
-                  accessibilityLiveRegion="polite"
-                  className="px-2 text-xs text-foreground-muted"
-                >
-                  {gt`Connecting to ${{ environment: label }}...`}
-                </Text>
-              ) : connectState.phase === "unreachable" ? (
-                <View
-                  accessibilityLiveRegion="polite"
-                  className="gap-1 rounded-2xl border border-danger-border bg-danger px-3.5 py-3"
-                >
-                  <Text className="font-t3-medium text-sm text-danger-foreground">
-                    {gt`${{ label: connectState.label }} is not reachable from this device`}
-                  </Text>
-                  <Text className="text-sm text-danger-foreground">
-                    <T>
-                      Join a network it is on, such as its Tailscale network, and try again. You can
-                      keep reading here.
-                    </T>
-                  </Text>
-                </View>
-              ) : null;
-            if (writeAccess === "writable" && projection !== null) {
-              return (
-                <LinkedMobileInteractiveComposer
-                  target={target}
-                  working={working}
-                  pendingQuestions={linkedThreadPendingQuestions(projection)}
-                  hasPendingApproval={linkedThreadHasPendingApproval(projection)}
-                  notice={connectNotice}
-                />
-              );
-            }
-            return (
+          <View
+            className="gap-2 bg-screen px-3 pt-1.5"
+            style={{ paddingBottom: Math.max(insets.bottom, 10) + 4 }}
+          >
+            {writable && projection !== null ? (
+              <LinkedMobileInteractiveComposer
+                target={target}
+                working={working}
+                activeRunId={activeRunId}
+                queuedItems={queuedItems}
+                pendingQuestions={linkedThreadPendingQuestions(projection)}
+                hasPendingApproval={linkedThreadHasPendingApproval(projection)}
+                currentModelLabel={currentModelLabel}
+                providers={providers}
+                onOpenModelPicker={() => setModelPickerOpen(true)}
+                notice={connectNotice}
+              />
+            ) : (
               <LinkedThreadComposer
                 label={label}
                 via={via}
@@ -897,15 +1764,23 @@ export function LinkedThreadView(props: {
                 }
                 notice={connectNotice}
               />
-            );
-          })()}
-        </View>
+            )}
+          </View>
+        </KeyboardStickyView>
       </ScreenContent>
+      <LinkedThreadModelPickerModal
+        visible={modelPickerOpen}
+        providers={providers}
+        currentSelection={currentModelSelection}
+        saving={savingModel}
+        onSelect={handleSelectModel}
+        onClose={() => setModelPickerOpen(false)}
+      />
     </View>
   );
 }
 
-/** The read-only view as its own screen: a sheet, or the whole screen when maximized from the inspector. */
+/** The bridged thread screen: full-screen push page (and right detail pane in split view). */
 export function LinkedThreadSheet({ route }: StaticScreenProps<LinkedThreadRouteParams>) {
   const { viaEnvironmentId, environmentId, threadId, label, title } = route.params;
   return (

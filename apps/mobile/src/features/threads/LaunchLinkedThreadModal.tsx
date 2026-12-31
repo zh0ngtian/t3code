@@ -1,5 +1,4 @@
-import { StackActions, useNavigation } from "@react-navigation/native";
-import type { LinkedRemoteEnvironmentInfo } from "@t3tools/client-runtime/linked-remote-catalog";
+import type { LinkedRemoteEnvironmentInfo } from "@t3tools/client-runtime/linked-thread";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import { T, useGT } from "gt-react-native";
@@ -10,6 +9,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { peerLinkEnvironment } from "../../state/peerLinks";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { linkedThreadRouteParams } from "./linkedThreadRoute";
 
 const SCRATCH_PROJECT = "__scratch__";
@@ -47,7 +47,7 @@ function LaunchLinkedThreadModalBody(props: {
   const { remote, initialProjectId } = props.target;
   const { catalog, viaEnvironmentId } = remote;
   const gt = useGT();
-  const navigation = useNavigation();
+  const selectDetail = useSelectWorkspaceDetail();
   const launch = useAtomCommand(peerLinkEnvironment.remoteLaunchThread, { reportFailure: false });
   const activeProjects = catalog.projects.filter((project) => project.archivedAt == null);
   const [selectedProject, setSelectedProject] = useState<string>(
@@ -81,16 +81,14 @@ function LaunchLinkedThreadModalBody(props: {
       return;
     }
     props.onClose();
-    navigation.dispatch(
-      StackActions.push(
-        "LinkedThread",
-        linkedThreadRouteParams(
-          { environmentId: catalog.environmentId, threadId: launched.value.threadId },
-          { viaEnvironmentId, label: catalog.label },
-          title,
-        ),
+    selectDetail({
+      name: "LinkedThread",
+      params: linkedThreadRouteParams(
+        { environmentId: catalog.environmentId, threadId: launched.value.threadId },
+        { viaEnvironmentId, label: catalog.label },
+        title,
       ),
-    );
+    });
   };
 
   return (

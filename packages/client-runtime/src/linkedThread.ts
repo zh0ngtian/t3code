@@ -621,3 +621,16 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
       );
     }),
   );
+
+export {
+  EMPTY_LINKED_REMOTE_CATALOG_PROJECTION,
+  projectLinkedRemoteCatalogs,
+  type LinkedRemoteCatalogInputEntry,
+  type LinkedRemoteCatalogProjection,
+  type LinkedRemoteEnvironmentInfo,
+  type PeerLinkRemoteCatalogResult,
+  type PeerLinkRemoteManageThreadAction,
+  type PeerLinkRemoteProject,
+  type PeerLinkRemoteThread,
+  type PeerLinkRemoteUploadAttachment,
+} from "./linkedRemoteCatalog.ts";

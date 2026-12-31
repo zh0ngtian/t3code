@@ -13,10 +13,7 @@ import {
   type AuthEnvironmentScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import {
-  clientRpcRequiredScopes,
-  type ClientGuardedRpcTag,
-} from "@t3tools/contracts/clientRpcPermissions";
+import type { ClientGuardedRpcTag } from "@t3tools/contracts/clientRpcPermissions";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Cause from "effect/Cause";
@@ -30,6 +27,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as RpcClientError from "effect/rpc/RpcClientError";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { resolveClientRpcRequiredScopes } from "./peerBridgeRpc.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 
@@ -217,7 +215,7 @@ export class RpcPermissionGuard extends Context.Reference<{
 }>("@t3tools/client-runtime/rpc/RpcPermissionGuard", {
   defaultValue: () => ({
     authorize: (_environmentId, method, input) => {
-      const scope = clientRpcRequiredScopes(method, input)[0];
+      const scope = resolveClientRpcRequiredScopes(method, input)[0];
       return scope === undefined ? Effect.void : Effect.fail(scopeRequiredError(scope));
     },
   }),
@@ -227,7 +225,7 @@ const authorizeRequest = Effect.fn("EnvironmentRpc.authorize")(function* (
   method: string,
   input: unknown,
 ) {
-  if (clientRpcRequiredScopes(method, input).length === 0) return;
+  if (resolveClientRpcRequiredScopes(method, input).length === 0) return;
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const guard = yield* RpcPermissionGuard;
   yield* guard.authorize(supervisor.target.environmentId, method, input);

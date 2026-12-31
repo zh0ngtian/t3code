@@ -6,16 +6,23 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import {
   RpcScopeAuthorization,
+  WS_METHODS,
   WsOrchestrationV2SubscribeShellRpc,
   WsRpcGroup,
 } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Schema from "effect/Schema";
 import * as SchemaParser from "effect/SchemaParser";
 
 import { sameData } from "../state/sameData.ts";
+import {
+  PEER_BRIDGE_CLIENT_RPCS,
+  PEER_BRIDGE_RPC_METHOD_LIST,
+  type PeerBridgeRpcMethod,
+} from "./peerBridgeRpc.ts";
 
 const decodeThreadShell = SchemaParser.decodeUnknownEffect(
   Schema.toCodecJson(OrchestrationV2ThreadShell),
@@ -68,11 +75,27 @@ const ShellStreamItem = withCompactShellStreamItemWire(
   ),
 );
 
+const BaseClientRpcGroup = WsRpcGroup.omit(
+  ORCHESTRATION_V2_WS_METHODS.subscribeShell,
+  WS_METHODS.serverGetConfig,
+  WS_METHODS.subscribeServerConfig,
+);
+
+type BaseClientRpcsWithoutBridge = Exclude<
+  RpcGroup.Rpcs<typeof BaseClientRpcGroup>,
+  { readonly _tag: PeerBridgeRpcMethod }
+>;
+
+const omitOptionalBridgeRpcs = BaseClientRpcGroup.omit.bind(BaseClientRpcGroup) as unknown as (
+  ...tags: ReadonlyArray<string>
+) => RpcGroup.RpcGroup<BaseClientRpcsWithoutBridge>;
+
 /** `WsRpcGroup` as the client decodes it: shell stream thread updates reuse unchanged decodes. */
-export const WsRpcClientGroup = WsRpcGroup.omit(ORCHESTRATION_V2_WS_METHODS.subscribeShell)
+export const WsRpcClientGroup = omitOptionalBridgeRpcs(...PEER_BRIDGE_RPC_METHOD_LIST)
   .add(
     WsOrchestrationV2SubscribeShellRpc.setSuccess(
       RpcSchema.Stream(ShellStreamItem, WsOrchestrationV2SubscribeShellRpc.successSchema.error),
     ),
+    ...PEER_BRIDGE_CLIENT_RPCS,
   )
   .middleware(RpcScopeAuthorization);

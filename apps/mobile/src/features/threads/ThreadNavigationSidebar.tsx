@@ -34,7 +34,6 @@ import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { StackActions, useNavigation } from "@react-navigation/native";
 import { use, useContext, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
@@ -123,8 +122,10 @@ import { useThreadListScrollAnchor } from "./thread-list-scroll-anchor";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import {
   LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS,
+  LINKED_REMOTE_WRITABLE_ROW_PERMISSIONS,
   refreshLinkedRemoteCatalogs,
   useLinkedRemoteCatalogs,
+  useLinkedRemoteThreadActions,
 } from "../../state/linkedRemoteCatalogs";
 import { LaunchLinkedThreadModal, type LaunchLinkedThreadTarget } from "./LaunchLinkedThreadModal";
 import { linkedThreadRouteParams } from "./linkedThreadRoute";
@@ -194,7 +195,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const workspace = useWorkspaceTabControls();
   const listRef = useRef<LegendListRef>(null);
   const registry = useContext(RegistryContext);
-  const navigation = useNavigation();
   const localProjects = useProjects();
   const linkedRemote = useLinkedRemoteCatalogs();
   const [launchLinkedTarget, setLaunchLinkedTarget] = useState<LaunchLinkedThreadTarget | null>(
@@ -235,20 +235,53 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const sidebarScrollGesture = useNativeGesture();
   const threadListActions = useThreadListActions();
+  const linkedRemoteActions = useLinkedRemoteThreadActions(linkedRemote.viaByEnvironmentId);
   const {
-    archiveThread,
-    confirmDeleteThread,
-    settleThread,
-    snoozeThread,
-    unsnoozeThread,
-    unsettleThread,
-    pinThread,
-    unpinThread,
+    archiveThread: localArchiveThread,
+    confirmDeleteThread: localConfirmDeleteThread,
+    settleThread: localSettleThread,
+    snoozeThread: localSnoozeThread,
+    unsnoozeThread: localUnsnoozeThread,
+    unsettleThread: localUnsettleThread,
+    pinThread: localPinThread,
+    unpinThread: localUnpinThread,
     setThreadAutoSettle,
     moveThread,
-    renameThread,
-    regenerateThreadTitle,
+    renameThread: localRenameThread,
+    regenerateThreadTitle: localRegenerateThreadTitle,
   } = threadListActions;
+  const isLinkedThread = (thread: EnvironmentThreadShell) =>
+    linkedRemote.viaByEnvironmentId.has(thread.environmentId);
+  const archiveThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread) ? linkedRemoteActions.archiveThread(thread) : localArchiveThread(thread);
+  const confirmDeleteThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread)
+      ? linkedRemoteActions.archiveThread(thread)
+      : localConfirmDeleteThread(thread);
+  const settleThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread) ? linkedRemoteActions.settleThread(thread) : localSettleThread(thread);
+  const unsettleThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread)
+      ? linkedRemoteActions.unsettleThread(thread)
+      : localUnsettleThread(thread);
+  const snoozeThread = (thread: EnvironmentThreadShell, snoozedUntil: string) =>
+    isLinkedThread(thread)
+      ? linkedRemoteActions.snoozeThread(thread, snoozedUntil)
+      : localSnoozeThread(thread, snoozedUntil);
+  const unsnoozeThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread)
+      ? linkedRemoteActions.unsnoozeThread(thread)
+      : localUnsnoozeThread(thread);
+  const pinThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread) ? linkedRemoteActions.pinThread(thread) : localPinThread(thread);
+  const unpinThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread) ? linkedRemoteActions.unpinThread(thread) : localUnpinThread(thread);
+  const renameThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread) ? linkedRemoteActions.renameThread(thread) : localRenameThread(thread);
+  const regenerateThreadTitle = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread)
+      ? linkedRemoteActions.regenerateThreadTitle(thread)
+      : localRegenerateThreadTitle(thread);
   const [selection, setSelection] = useState<ThreadSelectionState>(IDLE_THREAD_SELECTION);
   const pendingTasks = usePendingNewTasks();
   const launchingThreads = useLaunchingThreads(threads);
@@ -268,7 +301,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     const remoteItems = linkedRemote.environments.map((remote) => ({
       environmentId: remote.environmentId,
       label: remote.label,
-      icon: ENVIRONMENT_MACHINE_SYMBOLS.server,
+      icon: ENVIRONMENT_MACHINE_SYMBOLS[remote.machineKind],
       connectionState: "connected" as const,
       isPinned: false,
     }));
@@ -400,16 +433,62 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const now = useThreadListNow(threads);
   const {
     providersByEnvironmentId: localProvidersByEnvironmentId,
-    machineByEnvironmentId,
-    settlementEnvironmentIds,
-    snoozeEnvironmentIds,
-    snoozePresetsByEnvironmentId,
-    pinningEnvironmentIds,
+    machineByEnvironmentId: localMachineByEnvironmentId,
+    settlementEnvironmentIds: localSettlementEnvironmentIds,
+    snoozeEnvironmentIds: localSnoozeEnvironmentIds,
+    snoozePresetsByEnvironmentId: localSnoozePresetsByEnvironmentId,
+    pinningEnvironmentIds: localPinningEnvironmentIds,
     autoSettleOptOutEnvironmentIds,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
-    titleRegenerationEnvironmentIds,
+    titleRegenerationEnvironmentIds: localTitleRegenerationEnvironmentIds,
   } = listEnvironments;
+  const machineByEnvironmentId = useMemo(() => {
+    if (linkedRemote.machineByEnvironmentId.size === 0) return localMachineByEnvironmentId;
+    const merged = new Map(localMachineByEnvironmentId);
+    for (const [id, kind] of linkedRemote.machineByEnvironmentId) {
+      if (!merged.has(id)) merged.set(id, kind);
+    }
+    return merged;
+  }, [localMachineByEnvironmentId, linkedRemote.machineByEnvironmentId]);
+  const linkedWritableEnvironments = useMemo(
+    () => linkedRemote.environments.filter((info) => info.access !== "read-only"),
+    [linkedRemote.environments],
+  );
+  const settlementEnvironmentIds = useMemo(() => {
+    if (linkedWritableEnvironments.length === 0) return localSettlementEnvironmentIds;
+    const merged = new Set(localSettlementEnvironmentIds);
+    for (const info of linkedWritableEnvironments) merged.add(info.environmentId);
+    return merged;
+  }, [localSettlementEnvironmentIds, linkedWritableEnvironments]);
+  const snoozeEnvironmentIds = useMemo(() => {
+    if (linkedWritableEnvironments.length === 0) return localSnoozeEnvironmentIds;
+    const merged = new Set(localSnoozeEnvironmentIds);
+    for (const info of linkedWritableEnvironments) merged.add(info.environmentId);
+    return merged;
+  }, [localSnoozeEnvironmentIds, linkedWritableEnvironments]);
+  const pinningEnvironmentIds = useMemo(() => {
+    if (linkedWritableEnvironments.length === 0) return localPinningEnvironmentIds;
+    const merged = new Set(localPinningEnvironmentIds);
+    for (const info of linkedWritableEnvironments) merged.add(info.environmentId);
+    return merged;
+  }, [localPinningEnvironmentIds, linkedWritableEnvironments]);
+  const titleRegenerationEnvironmentIds = useMemo(() => {
+    if (linkedWritableEnvironments.length === 0) return localTitleRegenerationEnvironmentIds;
+    const merged = new Set(localTitleRegenerationEnvironmentIds);
+    for (const info of linkedWritableEnvironments) merged.add(info.environmentId);
+    return merged;
+  }, [localTitleRegenerationEnvironmentIds, linkedWritableEnvironments]);
+  const snoozePresetsByEnvironmentId = useMemo(() => {
+    if (linkedWritableEnvironments.length === 0) return localSnoozePresetsByEnvironmentId;
+    const merged = new Map(localSnoozePresetsByEnvironmentId);
+    for (const info of linkedWritableEnvironments) {
+      if (merged.has(info.environmentId)) continue;
+      const hostPresets = localSnoozePresetsByEnvironmentId.get(info.viaEnvironmentId);
+      if (hostPresets) merged.set(info.environmentId, hostPresets);
+    }
+    return merged;
+  }, [localSnoozePresetsByEnvironmentId, linkedWritableEnvironments]);
   const rowPermissionsByEnvironmentId = useAtomValue(threadRowPermissionsAtom);
   const [readGroupDestinations] = useState(createThreadGroupDestinationsCache);
   const groupDestinationsOf = readGroupDestinations({
@@ -561,16 +640,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     const linked = linkedRemote.viaByEnvironmentId.get(thread.environmentId);
     if (linked) {
       rememberSearch(searchQuery);
-      navigation.dispatch(
-        StackActions.push(
-          "LinkedThread",
-          linkedThreadRouteParams(
-            { environmentId: thread.environmentId, threadId: thread.id },
-            { viaEnvironmentId: linked.viaEnvironmentId, label: linked.label },
-            thread.title || null,
-          ),
+      selectDetail({
+        name: "LinkedThread",
+        params: linkedThreadRouteParams(
+          { environmentId: thread.environmentId, threadId: thread.id },
+          { viaEnvironmentId: linked.viaEnvironmentId, label: linked.label },
+          thread.title || null,
         ),
-      );
+      });
       openSwipeableRef.current?.close();
       return;
     }
@@ -711,9 +788,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           ? threadSearchMatchByKey.get(searchMatchKey)
           : undefined;
         const scopeKey = scopedProjectKey(thread.environmentId, thread.projectId);
-        const isLinkedRemote = linkedRemote.viaByEnvironmentId.has(thread.environmentId);
-        const rowPermissions = isLinkedRemote
-          ? LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS
+        const linkedRemoteInfo = linkedRemote.viaByEnvironmentId.get(thread.environmentId);
+        const rowPermissions = linkedRemoteInfo
+          ? linkedRemoteInfo.access === "read-only"
+            ? LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS
+            : LINKED_REMOTE_WRITABLE_ROW_PERMISSIONS
           : (rowPermissionsByEnvironmentId.get(thread.environmentId) ??
             DEFAULT_THREAD_ROW_PERMISSIONS);
         return (

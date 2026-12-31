@@ -996,7 +996,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     LinkedThread: createNativeStackScreen({
       screen: LinkedThreadSheet,
-      options: sheetRoute({ detent: 0.9, android: "fullScreen" }),
+      options: pageRoute({ duoMinimize: "onScrollUp" }),
     }),
     // Maximized from the inspector, like ThreadInspectorFullscreen.
     LinkedThreadFullscreen: createNativeStackScreen({

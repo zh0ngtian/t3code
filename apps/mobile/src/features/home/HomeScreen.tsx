@@ -27,8 +27,9 @@ import {
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import type { ThreadSelectionState } from "@t3tools/client-runtime/state/thread-selection";
+import type { LinkedRemoteEnvironmentInfo } from "@t3tools/client-runtime/linked-thread";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { EnvironmentMachineKind, ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
@@ -145,7 +146,10 @@ import {
   useThreadListSelection,
   type BulkThreadListHandlers,
 } from "../threads/ThreadListSelectionBar";
-import { LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS } from "../../state/linkedRemoteCatalogs";
+import {
+  LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS,
+  LINKED_REMOTE_WRITABLE_ROW_PERMISSIONS,
+} from "../../state/linkedRemoteCatalogs";
 import type { ThreadListProvider } from "../../state/thread-list-environments";
 
 interface HomeScreenProps {
@@ -166,11 +170,12 @@ interface HomeScreenProps {
     HomeListFilterMenuEnvironment & Pick<WorkspaceEnvironment, "connectionState">
   >;
   readonly linkedEnvironmentLabels?: ReadonlyMap<EnvironmentId, string>;
+  readonly linkedMachinesByEnvironmentId?: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
   readonly linkedProvidersByEnvironmentId?: ReadonlyMap<
     EnvironmentId,
     ReadonlyArray<ThreadListProvider>
   >;
-  readonly linkedEnvironmentIds?: ReadonlyMap<EnvironmentId, unknown>;
+  readonly linkedEnvironmentIds?: ReadonlyMap<EnvironmentId, LinkedRemoteEnvironmentInfo>;
   readonly searchActive?: boolean;
   readonly searchQuery: string;
   readonly selectedEnvironmentId: EnvironmentId | null;
@@ -527,16 +532,64 @@ export function HomeScreen(props: HomeScreenProps) {
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
     providersByEnvironmentId: localProvidersByEnvironmentId,
-    machineByEnvironmentId,
-    settlementEnvironmentIds,
-    snoozeEnvironmentIds,
-    snoozePresetsByEnvironmentId,
-    pinningEnvironmentIds,
+    machineByEnvironmentId: localMachineByEnvironmentId,
+    settlementEnvironmentIds: localSettlementEnvironmentIds,
+    snoozeEnvironmentIds: localSnoozeEnvironmentIds,
+    snoozePresetsByEnvironmentId: localSnoozePresetsByEnvironmentId,
+    pinningEnvironmentIds: localPinningEnvironmentIds,
     autoSettleOptOutEnvironmentIds,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
-    titleRegenerationEnvironmentIds,
+    titleRegenerationEnvironmentIds: localTitleRegenerationEnvironmentIds,
   } = listEnvironments;
+  const machineByEnvironmentId = useMemo(() => {
+    const linked = props.linkedMachinesByEnvironmentId;
+    if (!linked || linked.size === 0) return localMachineByEnvironmentId;
+    const merged = new Map(localMachineByEnvironmentId);
+    for (const [id, kind] of linked) {
+      if (!merged.has(id)) merged.set(id, kind);
+    }
+    return merged;
+  }, [localMachineByEnvironmentId, props.linkedMachinesByEnvironmentId]);
+  const linkedWritableIds = useMemo(() => {
+    const linked = props.linkedEnvironmentIds;
+    if (!linked || linked.size === 0) return [] as Array<LinkedRemoteEnvironmentInfo>;
+    return [...linked.values()].filter((info) => info.access !== "read-only");
+  }, [props.linkedEnvironmentIds]);
+  const settlementEnvironmentIds = useMemo(() => {
+    if (linkedWritableIds.length === 0) return localSettlementEnvironmentIds;
+    const merged = new Set(localSettlementEnvironmentIds);
+    for (const info of linkedWritableIds) merged.add(info.environmentId);
+    return merged;
+  }, [localSettlementEnvironmentIds, linkedWritableIds]);
+  const snoozeEnvironmentIds = useMemo(() => {
+    if (linkedWritableIds.length === 0) return localSnoozeEnvironmentIds;
+    const merged = new Set(localSnoozeEnvironmentIds);
+    for (const info of linkedWritableIds) merged.add(info.environmentId);
+    return merged;
+  }, [localSnoozeEnvironmentIds, linkedWritableIds]);
+  const pinningEnvironmentIds = useMemo(() => {
+    if (linkedWritableIds.length === 0) return localPinningEnvironmentIds;
+    const merged = new Set(localPinningEnvironmentIds);
+    for (const info of linkedWritableIds) merged.add(info.environmentId);
+    return merged;
+  }, [localPinningEnvironmentIds, linkedWritableIds]);
+  const titleRegenerationEnvironmentIds = useMemo(() => {
+    if (linkedWritableIds.length === 0) return localTitleRegenerationEnvironmentIds;
+    const merged = new Set(localTitleRegenerationEnvironmentIds);
+    for (const info of linkedWritableIds) merged.add(info.environmentId);
+    return merged;
+  }, [localTitleRegenerationEnvironmentIds, linkedWritableIds]);
+  const snoozePresetsByEnvironmentId = useMemo(() => {
+    if (linkedWritableIds.length === 0) return localSnoozePresetsByEnvironmentId;
+    const merged = new Map(localSnoozePresetsByEnvironmentId);
+    for (const info of linkedWritableIds) {
+      if (merged.has(info.environmentId)) continue;
+      const hostPresets = localSnoozePresetsByEnvironmentId.get(info.viaEnvironmentId);
+      if (hostPresets) merged.set(info.environmentId, hostPresets);
+    }
+    return merged;
+  }, [localSnoozePresetsByEnvironmentId, linkedWritableIds]);
   const providersByEnvironmentId = useMemo(() => {
     const linked = props.linkedProvidersByEnvironmentId;
     if (!linked || linked.size === 0) return localProvidersByEnvironmentId;
@@ -858,9 +911,11 @@ export function HomeScreen(props: HomeScreenProps) {
     const searchMatch = contentOnlyThreadKeys.has(searchMatchKey)
       ? threadSearchMatchByKey.get(searchMatchKey)
       : undefined;
-    const isLinkedRemote = props.linkedEnvironmentIds?.has(thread.environmentId) === true;
-    const rowPermissions = isLinkedRemote
-      ? LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS
+    const linkedRemoteInfo = props.linkedEnvironmentIds?.get(thread.environmentId);
+    const rowPermissions = linkedRemoteInfo
+      ? linkedRemoteInfo.access === "read-only"
+        ? LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS
+        : LINKED_REMOTE_WRITABLE_ROW_PERMISSIONS
       : (rowPermissionsByEnvironmentId.get(thread.environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS);
     return (
       <ThreadListRow

@@ -5,7 +5,7 @@ import {
   type LinkedRemoteCatalogInputEntry,
   type LinkedRemoteCatalogProjection,
   projectLinkedRemoteCatalogs,
-} from "@t3tools/client-runtime/linked-remote-catalog";
+} from "@t3tools/client-runtime/linked-thread";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";

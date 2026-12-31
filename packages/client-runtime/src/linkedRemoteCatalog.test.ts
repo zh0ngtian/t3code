@@ -1,16 +1,28 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
   EnvironmentId,
   IsoDateTime,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   ThreadId,
+  TrimmedNonEmptyString,
 } from "@t3tools/contracts/baseSchemas";
-import type { PeerLinkRemoteCatalogResult } from "@t3tools/contracts/peerLink";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "@effect/vitest";
 
-import { projectLinkedRemoteCatalogs } from "./linkedRemoteCatalog.ts";
+import {
+  type PeerLinkRemoteCatalogResult,
+  projectLinkedRemoteCatalogs,
+} from "./linkedRemoteCatalog.ts";
+import { WsRpcClientGroup } from "./rpc/clientGroup.ts";
+import {
+  PEER_BRIDGE_GUARDED_RPC_SCOPES,
+  PEER_BRIDGE_RPC_METHOD_LIST,
+  PEER_BRIDGE_WS_METHODS,
+  resolveClientRpcRequiredScopes,
+} from "./rpc/peerBridgeRpc.ts";
 
 const VIA_ENV = EnvironmentId.make("env-termux");
 const REMOTE_ENV = EnvironmentId.make("env-devbox");
@@ -24,6 +36,7 @@ function makeCatalog(): PeerLinkRemoteCatalogResult {
   return {
     environmentId: REMOTE_ENV,
     label: "devbox_sg",
+    machineKind: "cloud",
     access: "full-access",
     canWriteAllThreads: true,
     projects: [
@@ -44,6 +57,18 @@ function makeCatalog(): PeerLinkRemoteCatalogResult {
         model: "gemini-4-neon",
         runtimeMode: "full-access",
         interactionMode: "default",
+        pullRequests: [
+          {
+            host: TrimmedNonEmptyString.make("github.com"),
+            repository: TrimmedNonEmptyString.make("org/bytenn_rt"),
+            number: PositiveInt.make(482),
+            url: TrimmedNonEmptyString.make("https://github.com/org/bytenn_rt/pull/482"),
+            source: "manual",
+            state: "open",
+            watching: false,
+            watchStartedAt: null,
+          },
+        ],
         settled: false,
         snoozed: false,
         pinned: true,
@@ -62,6 +87,18 @@ function makeCatalog(): PeerLinkRemoteCatalogResult {
         model: "gemini-4-neon",
         runtimeMode: "full-access",
         interactionMode: "default",
+        pullRequests: [
+          {
+            host: TrimmedNonEmptyString.make("github.com"),
+            repository: TrimmedNonEmptyString.make("org/bytenn_rt"),
+            number: PositiveInt.make(482),
+            url: TrimmedNonEmptyString.make("https://github.com/org/bytenn_rt/pull/482"),
+            source: "manual",
+            state: "open",
+            watching: false,
+            watchStartedAt: null,
+          },
+        ],
         settled: false,
         snoozed: false,
         parentThreadId: THREAD_RUNNING,
@@ -109,6 +146,7 @@ describe("projectLinkedRemoteCatalogs", () => {
 
     expect(projected.environments).toHaveLength(1);
     expect(projected.environmentLabelsById.get(REMOTE_ENV)).toBe("devbox_sg");
+    expect(projected.machineByEnvironmentId.get(REMOTE_ENV)).toBe("cloud");
     expect(projected.viaByEnvironmentId.get(REMOTE_ENV)?.viaEnvironmentId).toBe(VIA_ENV);
 
     expect(projected.projects).toHaveLength(1);
@@ -121,6 +159,8 @@ describe("projectLinkedRemoteCatalogs", () => {
     expect(running.runtime?.status).toBe("running");
     expect(running.pinnedAt).toBe("2026-12-31T11:00:00.000Z");
     expect(running.hasPendingUserInput).toBe(true);
+    expect(running.pullRequests).toHaveLength(1);
+    expect(running.pullRequests?.[0]?.number).toBe(482);
     expect(running.settledAt).toBeNull();
 
     const settled = projected.threads[1]!;
@@ -130,5 +170,17 @@ describe("projectLinkedRemoteCatalogs", () => {
     const providers = projected.providersByEnvironmentId.get(REMOTE_ENV);
     expect(providers).toHaveLength(1);
     expect(providers?.[0]?.driver).toBe("antigravity");
+  });
+
+  it("registers all bridged RPCs and write permission scopes in client-runtime", () => {
+    for (const method of PEER_BRIDGE_RPC_METHOD_LIST) {
+      expect(WsRpcClientGroup.requests.has(method)).toBe(true);
+    }
+    expect(
+      resolveClientRpcRequiredScopes(PEER_BRIDGE_WS_METHODS.peerLinksRemoteCatalog, {}),
+    ).toEqual([]);
+    for (const method of Object.keys(PEER_BRIDGE_GUARDED_RPC_SCOPES)) {
+      expect(resolveClientRpcRequiredScopes(method, {})).toEqual([AuthOrchestrationOperateScope]);
+    }
   });
 });

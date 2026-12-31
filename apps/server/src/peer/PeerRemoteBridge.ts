@@ -2,11 +2,14 @@ import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import {
   type EnvironmentId,
   IsoDateTime,
+  MessageId,
   NonNegativeInt,
   ProjectId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import { AttachmentCreateUploadUrlResult } from "@t3tools/contracts/assets";
+import { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { OrchestrationV2RunStatus } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -24,12 +27,20 @@ import {
   type PeerLinkRemoteConfigureThreadInput,
   type PeerLinkRemoteConfigureThreadResult,
   PeerLinkRemoteError,
+  type PeerLinkRemoteForkThreadInput,
+  type PeerLinkRemoteForkThreadResult,
   type PeerLinkRemoteInterruptThreadInput,
   type PeerLinkRemoteInterruptThreadResult,
   type PeerLinkRemoteLaunchThreadInput,
   type PeerLinkRemoteLaunchThreadResult,
+  type PeerLinkRemoteManageQueueInput,
+  type PeerLinkRemoteManageQueueResult,
+  type PeerLinkRemoteManageThreadInput,
+  type PeerLinkRemoteManageThreadResult,
   type PeerLinkRemoteRespondQuestionInput,
   type PeerLinkRemoteRespondQuestionResult,
+  type PeerLinkRemoteSendAttachmentsInput,
+  type PeerLinkRemoteSendAttachmentsResult,
   type PeerLinkRemoteSendMessageInput,
   type PeerLinkRemoteSendMessageResult,
 } from "@t3tools/contracts/peerLink";
@@ -41,6 +52,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as HttpBody from "effect/http/HttpBody";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -79,6 +93,43 @@ const RemoteForceStopResponse = Schema.Struct({
   status: Schema.optional(Schema.String),
 });
 
+const RemoteEnvironmentReadResponse = Schema.Struct({
+  platform: Schema.optional(
+    Schema.Struct({
+      machine: Schema.optional(EnvironmentMachineKind),
+    }),
+  ),
+});
+
+const RemoteOrganizeResponse = Schema.Union([
+  Schema.Struct({ sequence: NonNegativeInt }),
+  Schema.Struct({ settlesWhenTurnEnds: Schema.Literal(true) }),
+]);
+
+const RemoteThreadUpdateResponse = Schema.Struct({
+  sequence: NonNegativeInt,
+  title: Schema.String,
+});
+
+const RemoteForkThreadResponse = Schema.Struct({
+  sequence: NonNegativeInt,
+  targetThreadId: ThreadId,
+});
+
+const RemoteAttachmentPrepareResponse = Schema.Struct({
+  ...AttachmentCreateUploadUrlResult.fields,
+  uploadUrl: Schema.optional(Schema.String),
+});
+
+const RemoteAttachmentSendResponse = Schema.Struct({
+  threadId: ThreadId,
+  messageId: MessageId,
+  runId: RunId,
+  status: OrchestrationV2RunStatus,
+});
+
+const RemoteEmptyResponse = Schema.Struct({});
+
 interface CachedCatalog {
   readonly fetchedAtMs: number;
   readonly result: PeerLinkRemoteCatalogResult;
@@ -110,6 +161,18 @@ export class PeerRemoteBridge extends Context.Service<
     readonly configureThread: (
       input: PeerLinkRemoteConfigureThreadInput,
     ) => Effect.Effect<PeerLinkRemoteConfigureThreadResult, PeerLinkRemoteError>;
+    readonly manageThread: (
+      input: PeerLinkRemoteManageThreadInput,
+    ) => Effect.Effect<PeerLinkRemoteManageThreadResult, PeerLinkRemoteError>;
+    readonly manageQueue: (
+      input: PeerLinkRemoteManageQueueInput,
+    ) => Effect.Effect<PeerLinkRemoteManageQueueResult, PeerLinkRemoteError>;
+    readonly forkThread: (
+      input: PeerLinkRemoteForkThreadInput,
+    ) => Effect.Effect<PeerLinkRemoteForkThreadResult, PeerLinkRemoteError>;
+    readonly sendAttachments: (
+      input: PeerLinkRemoteSendAttachmentsInput,
+    ) => Effect.Effect<PeerLinkRemoteSendAttachmentsResult, PeerLinkRemoteError>;
   }
 >()("t3/peer/PeerRemoteBridge") {}
 
@@ -150,6 +213,7 @@ const fromMcpFailure = (failure: OrchestratorMcpFailure, label: string) =>
 const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const mcp = yield* PeerMcpClient.PeerMcpClient;
+  const httpClient = yield* HttpClient.HttpClient;
   const catalogCache = yield* Ref.make<ReadonlyMap<EnvironmentId, CachedCatalog>>(new Map());
 
   const invalidateCatalog = (environmentId: EnvironmentId) =>
@@ -254,6 +318,16 @@ const make = Effect.gen(function* () {
           model: thread.model,
           runtimeMode: thread.runtimeMode,
           interactionMode: thread.interactionMode ?? "default",
+          ...(thread.linkedPullRequest === undefined
+            ? {}
+            : { linkedPullRequest: thread.linkedPullRequest }),
+          ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
+          ...(thread.pullRequestCount === undefined
+            ? {}
+            : { pullRequestCount: thread.pullRequestCount }),
+          ...(thread.openPullRequestCount === undefined
+            ? {}
+            : { openPullRequestCount: thread.openPullRequestCount }),
           settled: thread.settled ?? false,
           snoozed: thread.snoozed ?? false,
           ...(thread.pinned === undefined ? {} : { pinned: thread.pinned }),
@@ -289,6 +363,15 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const fetchMachineKind = Effect.fn("PeerRemoteBridge.fetchMachineKind")(function* (
+    link: PeerLink,
+  ) {
+    return yield* callPeer(link, "t3_environment_read", {}, RemoteEnvironmentReadResponse).pipe(
+      Effect.map((result) => result.platform?.machine ?? ("server" as const)),
+      Effect.orElseSucceed(() => "server" as const),
+    );
+  });
+
   const listCatalog: PeerRemoteBridge["Service"]["listCatalog"] = Effect.fn(
     "PeerRemoteBridge.listCatalog",
   )(function* (input) {
@@ -304,14 +387,15 @@ const make = Effect.gen(function* () {
         return cached.result;
       }
     }
-    const [projects, threads, providers] = yield* Effect.all(
-      [fetchAllProjects(link), fetchThreads(link), fetchCapabilities(link)],
-      { concurrency: 3 },
+    const [projects, threads, providers, machineKind] = yield* Effect.all(
+      [fetchAllProjects(link), fetchThreads(link), fetchCapabilities(link), fetchMachineKind(link)],
+      { concurrency: 4 },
     );
     const fetchedAt = yield* DateTime.now;
     const result: PeerLinkRemoteCatalogResult = {
       environmentId: link.environmentId,
       label: link.label,
+      machineKind,
       access: link.access,
       canWriteAllThreads: link.access === "full-access",
       projects,
@@ -468,6 +552,206 @@ const make = Effect.gen(function* () {
     return result;
   });
 
+  const manageThread: PeerRemoteBridge["Service"]["manageThread"] = Effect.fn(
+    "PeerRemoteBridge.manageThread",
+  )(function* (input) {
+    const link = yield* requireWritableLink(input.environmentId);
+    if (input.action === "rename" || input.action === "regenerate_title") {
+      if (input.action === "rename" && input.title === undefined) {
+        return yield* new PeerLinkRemoteError({
+          reason: "invalid_request",
+          label: link.label,
+          message: "Renaming a thread requires a non-empty title.",
+        });
+      }
+      const updated = yield* callPeer(
+        link,
+        "t3_thread_update",
+        {
+          threadId: input.threadId,
+          action: input.action,
+          ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.clientRequestId === undefined
+            ? {}
+            : { clientRequestId: input.clientRequestId }),
+        },
+        RemoteThreadUpdateResponse,
+      );
+      yield* invalidateCatalog(input.environmentId);
+      return { sequence: updated.sequence, title: updated.title };
+    }
+    const organized = yield* callPeer(
+      link,
+      "t3_thread_organize",
+      {
+        threadId: input.threadId,
+        action: input.action,
+        ...(input.snoozedUntil === undefined ? {} : { snoozedUntil: input.snoozedUntil }),
+      },
+      RemoteOrganizeResponse,
+    );
+    yield* invalidateCatalog(input.environmentId);
+    return "sequence" in organized
+      ? { sequence: organized.sequence }
+      : { settlesWhenTurnEnds: organized.settlesWhenTurnEnds };
+  });
+
+  const manageQueue: PeerRemoteBridge["Service"]["manageQueue"] = Effect.fn(
+    "PeerRemoteBridge.manageQueue",
+  )(function* (input) {
+    const link = yield* requireWritableLink(input.environmentId);
+    if (input.action === "edit" && input.text === undefined) {
+      return yield* new PeerLinkRemoteError({
+        reason: "invalid_request",
+        label: link.label,
+        message: "Editing a queued message requires text.",
+      });
+    }
+    if (input.action === "promote_to_steer" && input.targetRunId === undefined) {
+      return yield* new PeerLinkRemoteError({
+        reason: "invalid_request",
+        label: link.label,
+        message: "Promoting a queued message requires targetRunId.",
+      });
+    }
+    const result = yield* callPeer(
+      link,
+      "t3_queue",
+      {
+        action: input.action,
+        threadId: input.threadId,
+        queuedRunId: input.queuedRunId,
+        ...(input.text === undefined ? {} : { text: input.text }),
+        ...(input.targetRunId === undefined ? {} : { targetRunId: input.targetRunId }),
+      },
+      RemoteDispatchSequenceResponse,
+    );
+    yield* invalidateCatalog(input.environmentId);
+    return result;
+  });
+
+  const forkThread: PeerRemoteBridge["Service"]["forkThread"] = Effect.fn(
+    "PeerRemoteBridge.forkThread",
+  )(function* (input) {
+    const link = yield* requireWritableLink(input.environmentId);
+    const result = yield* callPeer(
+      link,
+      "t3_thread_transfer",
+      {
+        action: "fork",
+        threadId: input.threadId,
+        ...(input.runId === undefined ? {} : { sourcePoint: { type: "run", runId: input.runId } }),
+        ...(input.title === undefined ? {} : { title: input.title }),
+      },
+      RemoteForkThreadResponse,
+    );
+    yield* invalidateCatalog(input.environmentId);
+    return {
+      environmentId: link.environmentId,
+      targetThreadId: result.targetThreadId,
+      sequence: result.sequence,
+    };
+  });
+
+  const sendAttachments: PeerRemoteBridge["Service"]["sendAttachments"] = Effect.fn(
+    "PeerRemoteBridge.sendAttachments",
+  )(function* (input) {
+    const link = yield* requireWritableLink(input.environmentId);
+    const resolved = yield* links
+      .resolve(input.environmentId)
+      .pipe(Effect.mapError((error) => fromLinkError(error, link.label)));
+    const stagedIds: Array<string> = [];
+    const uploadedAttachments: Array<{
+      readonly type: "image" | "file";
+      readonly id: string;
+      readonly name: string;
+      readonly mimeType: string;
+      readonly sizeBytes: number;
+    }> = [];
+
+    const discardStaged = () =>
+      Effect.forEach(
+        stagedIds,
+        (attachmentId) =>
+          callPeer(link, "t3_attachment_discard", { attachmentId }, RemoteEmptyResponse).pipe(
+            Effect.ignore,
+          ),
+        { discard: true },
+      );
+
+    return yield* Effect.gen(function* () {
+      for (const attachment of input.attachments) {
+        const bytes = Uint8Array.from(Buffer.from(attachment.dataBase64, "base64"));
+        const prepared = yield* callPeer(
+          link,
+          "t3_attachment_prepare_upload",
+          {
+            upload: {
+              type: attachment.type,
+              name: attachment.name,
+              mimeType: attachment.mimeType,
+              sizeBytes: bytes.byteLength,
+            },
+          },
+          RemoteAttachmentPrepareResponse,
+        );
+        stagedIds.push(prepared.attachmentId);
+        // Always post to the link's resolved reachable URL rather than a peer's local origin.
+        const uploadTarget = `${resolved.url}${prepared.relativeUrl}`;
+        const response = yield* httpClient
+          .execute(
+            HttpClientRequest.post(uploadTarget).pipe(
+              HttpClientRequest.setHeaders({
+                "content-type": attachment.mimeType,
+                authorization: `Bearer ${resolved.token}`,
+              }),
+              HttpClientRequest.setBody(HttpBody.uint8Array(bytes, attachment.mimeType)),
+            ),
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new PeerLinkRemoteError({
+                  reason: "unreachable",
+                  label: link.label,
+                  message: `Could not upload ${attachment.name} to ${link.label}.`,
+                  cause,
+                }),
+            ),
+          );
+        if (response.status < 200 || response.status >= 300) {
+          return yield* new PeerLinkRemoteError({
+            reason: "remote_error",
+            label: link.label,
+            message: `${link.label} rejected attachment upload (HTTP ${response.status}).`,
+          });
+        }
+        uploadedAttachments.push({
+          type: attachment.type,
+          id: prepared.attachmentId,
+          name: attachment.name,
+          mimeType: attachment.mimeType,
+          sizeBytes: bytes.byteLength,
+        });
+      }
+      const sent = yield* callPeer(
+        link,
+        "t3_thread_send_attachments",
+        {
+          threadId: input.threadId,
+          ...(input.message === undefined ? {} : { message: input.message }),
+          ...(input.clientRequestId === undefined
+            ? {}
+            : { clientRequestId: input.clientRequestId }),
+          attachments: uploadedAttachments,
+        },
+        RemoteAttachmentSendResponse,
+      );
+      yield* invalidateCatalog(input.environmentId);
+      return sent;
+    }).pipe(Effect.onError(() => discardStaged()));
+  });
+
   return PeerRemoteBridge.of({
     listCatalog,
     launchThread,
@@ -475,6 +759,10 @@ const make = Effect.gen(function* () {
     interruptThread,
     respondQuestion,
     configureThread,
+    manageThread,
+    manageQueue,
+    forkThread,
+    sendAttachments,
   });
 });
 

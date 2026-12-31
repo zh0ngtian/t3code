@@ -1,20 +1,33 @@
 import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import {
   type EnvironmentId,
+  GitRefName,
   IsoDateTime,
   ProjectId,
   RunId,
   RuntimeRequestId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
+import * as DateTime from "effect/DateTime";
+
 import type {
   PeerLinkRemoteCatalogResult,
+  PeerLinkRemoteManageThreadAction,
   PeerLinkRemoteProject,
   PeerLinkRemoteThread,
-} from "@t3tools/contracts/peerLink";
-import * as DateTime from "effect/DateTime";
+  PeerLinkRemoteUploadAttachment,
+} from "./rpc/peerBridgeRpc.ts";
+export type {
+  PeerLinkRemoteCatalogResult,
+  PeerLinkRemoteManageThreadAction,
+  PeerLinkRemoteProject,
+  PeerLinkRemoteThread,
+  PeerLinkRemoteUploadAttachment,
+};
 
 import {
   type EnvironmentProject,
@@ -32,6 +45,7 @@ export interface LinkedRemoteCatalogInputEntry {
 export interface LinkedRemoteEnvironmentInfo {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  readonly machineKind: EnvironmentMachineKind;
   readonly viaEnvironmentId: EnvironmentId;
   readonly viaLabel: string;
   readonly access: AuthMcpClientAccess;
@@ -43,6 +57,7 @@ export interface LinkedRemoteCatalogProjection {
   readonly environments: ReadonlyArray<LinkedRemoteEnvironmentInfo>;
   readonly viaByEnvironmentId: ReadonlyMap<EnvironmentId, LinkedRemoteEnvironmentInfo>;
   readonly environmentLabelsById: ReadonlyMap<EnvironmentId, string>;
+  readonly machineByEnvironmentId: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly providersByEnvironmentId: ReadonlyMap<EnvironmentId, ReadonlyArray<ThreadListProvider>>;
@@ -52,6 +67,7 @@ export const EMPTY_LINKED_REMOTE_CATALOG_PROJECTION: LinkedRemoteCatalogProjecti
   environments: [],
   viaByEnvironmentId: new Map(),
   environmentLabelsById: new Map(),
+  machineByEnvironmentId: new Map(),
   projects: [],
   threads: [],
   providersByEnvironmentId: new Map(),
@@ -110,6 +126,30 @@ function toEnvironmentThreadShell(
     instanceId: thread.providerInstanceId,
     model: thread.model,
   };
+  const pullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined =
+    thread.pullRequests === undefined || thread.pullRequests.length === 0
+      ? undefined
+      : thread.pullRequests.map((pr) => ({
+          host: pr.host,
+          repository: pr.repository,
+          number: pr.number,
+          url: pr.url,
+          source: pr.source,
+          linkedAt: thread.updatedAt,
+          snapshot:
+            pr.state === null
+              ? null
+              : {
+                  state: pr.state,
+                  title: TrimmedNonEmptyString.make(`#${pr.number}`),
+                  headBranch: GitRefName.make("HEAD"),
+                  baseBranch: GitRefName.make("main"),
+                  isDraft: false,
+                  updatedAt: thread.updatedAt,
+                  syncedAt: thread.updatedAt,
+                },
+          stack: null,
+        }));
   const shell: OrchestrationV2ThreadShell = {
     createdBy: "user",
     creationSource: "mcp",
@@ -122,6 +162,10 @@ function toEnvironmentThreadShell(
     interactionMode: thread.interactionMode,
     branch: null,
     worktreePath: null,
+    ...(thread.linkedPullRequest === undefined
+      ? {}
+      : { linkedPullRequest: thread.linkedPullRequest }),
+    ...(pullRequests === undefined ? {} : { pullRequests }),
     lineage: {
       parentThreadId: null,
       rootThreadId: thread.threadId,
@@ -174,6 +218,7 @@ export function projectLinkedRemoteCatalogs(
   const environments: LinkedRemoteEnvironmentInfo[] = [];
   const viaByEnvironmentId = new Map<EnvironmentId, LinkedRemoteEnvironmentInfo>();
   const environmentLabelsById = new Map<EnvironmentId, string>();
+  const machineByEnvironmentId = new Map<EnvironmentId, EnvironmentMachineKind>();
   const projects: EnvironmentProject[] = [];
   const threads: EnvironmentThreadShell[] = [];
   const providersByEnvironmentId = new Map<EnvironmentId, ReadonlyArray<ThreadListProvider>>();
@@ -182,9 +227,11 @@ export function projectLinkedRemoteCatalogs(
     const { catalog } = entry;
     if (viaByEnvironmentId.has(catalog.environmentId)) continue;
 
+    const machineKind = catalog.machineKind ?? "server";
     const info: LinkedRemoteEnvironmentInfo = {
       environmentId: catalog.environmentId,
       label: catalog.label,
+      machineKind,
       viaEnvironmentId: entry.viaEnvironmentId,
       viaLabel: entry.viaLabel,
       access: catalog.access,
@@ -194,6 +241,7 @@ export function projectLinkedRemoteCatalogs(
     environments.push(info);
     viaByEnvironmentId.set(catalog.environmentId, info);
     environmentLabelsById.set(catalog.environmentId, catalog.label);
+    machineByEnvironmentId.set(catalog.environmentId, machineKind);
 
     const fetchedIso = IsoDateTime.make(DateTime.formatIso(catalog.fetchedAt));
     for (const project of catalog.projects) {
@@ -219,6 +267,7 @@ export function projectLinkedRemoteCatalogs(
     environments,
     viaByEnvironmentId,
     environmentLabelsById,
+    machineByEnvironmentId,
     projects,
     threads,
     providersByEnvironmentId,

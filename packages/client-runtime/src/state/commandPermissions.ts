@@ -4,7 +4,6 @@ import {
   type AuthEnvironmentScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { clientRpcRequiredScopes } from "@t3tools/contracts/clientRpcPermissions";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -12,6 +11,7 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { scopeRequiredError } from "../rpc/client.ts";
+import { resolveClientRpcRequiredScopes } from "../rpc/peerBridgeRpc.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 
 function makeCommandPermissions<R, E>(
@@ -19,7 +19,7 @@ function makeCommandPermissions<R, E>(
   method: string,
 ) {
   const sessions = createEnvironmentSessionAtoms(runtime);
-  const requiredScopes = (input?: unknown) => clientRpcRequiredScopes(method, input);
+  const requiredScopes = (input?: unknown) => resolveClientRpcRequiredScopes(method, input);
   const atomsByEnvironment = Atom.family((environmentId: EnvironmentId | null) =>
     Atom.family((scopeKey: string) =>
       Atom.make((get) => {

@@ -1,10 +1,12 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useNavigation } from "@react-navigation/native";
 import { useMessages, useGT, select } from "gt-react-native";
+import { Linking } from "react-native";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { useNavigateToPullRequest } from "../../native/useOpenPullRequest";
+import { useLinkedRemoteCatalogs } from "../../state/linkedRemoteCatalogs";
 import {
   resolveThreadPrBadgeAction,
   type ThreadPrPresentation,
@@ -16,7 +18,31 @@ export function useOpenThreadPullRequests() {
   const gt = useGT();
   const navigation = useNavigation();
   const navigateToPullRequest = useNavigateToPullRequest();
+  const linkedRemote = useLinkedRemoteCatalogs();
   return (thread: EnvironmentThreadShell, pr: ThreadPrPresentation) => {
+    if (linkedRemote.viaByEnvironmentId.has(thread.environmentId)) {
+      void Linking.openURL(pr.url).catch(() => {
+        Dialog.alert(
+          gt`${select(
+            { term: changeRequestTermKind(pr.changeRequest) },
+            {
+              mr: "Unable to open MR",
+              cr: "Unable to open change request",
+              other: "Unable to open PR",
+            },
+          )}`,
+          gt`${select(
+            { term: changeRequestTermKind(pr.changeRequest) },
+            {
+              mr: "The merge request could not be opened.",
+              cr: "The change request could not be opened.",
+              other: "The pull request could not be opened.",
+            },
+          )}`,
+        );
+      });
+      return;
+    }
     if (resolveThreadPrBadgeAction(pr, m).kind === "list") {
       navigation.navigate("ThreadPullRequests", {
         environmentId: String(thread.environmentId),

@@ -1,4 +1,4 @@
-import type { LinkedRemoteEnvironmentInfo } from "@t3tools/client-runtime/linked-remote-catalog";
+import type { LinkedRemoteEnvironmentInfo } from "@t3tools/client-runtime/linked-thread";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestratorMcpProviderCapability } from "@t3tools/contracts/orchestratorMcp";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";

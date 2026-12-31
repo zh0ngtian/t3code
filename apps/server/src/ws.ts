@@ -4427,6 +4427,22 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(peerRemoteBridge.configureThread(input)),
             ),
+          [WS_METHODS.peerLinksRemoteManageThread]: (input) =>
+            Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+              Effect.andThen(peerRemoteBridge.manageThread(input)),
+            ),
+          [WS_METHODS.peerLinksRemoteManageQueue]: (input) =>
+            Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+              Effect.andThen(peerRemoteBridge.manageQueue(input)),
+            ),
+          [WS_METHODS.peerLinksRemoteForkThread]: (input) =>
+            Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+              Effect.andThen(peerRemoteBridge.forkThread(input)),
+            ),
+          [WS_METHODS.peerLinksRemoteSendAttachments]: (input) =>
+            Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+              Effect.andThen(peerRemoteBridge.sendAttachments(input)),
+            ),
           [WS_METHODS.peerLinksPairClient]: (input) =>
             peerClientPairing.request(input, currentSession),
           [WS_METHODS.peerLinksPairLink]: (input) =>

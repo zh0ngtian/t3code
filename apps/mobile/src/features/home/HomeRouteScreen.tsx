@@ -3,7 +3,7 @@ import { uuidv4 } from "../../lib/uuid";
 import { isU4Build, mobileAppName } from "../../lib/mobileBranding";
 import { use, useContext, useEffect } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
-import { StackActions, useNavigation } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 import { useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
@@ -23,6 +23,7 @@ import { readNewThreadProject } from "../../state/new-thread-project";
 import {
   refreshLinkedRemoteCatalogs,
   useLinkedRemoteCatalogs,
+  useLinkedRemoteThreadActions,
 } from "../../state/linkedRemoteCatalogs";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
@@ -143,16 +144,16 @@ export function HomeRouteScreen() {
     const linked = linkedRemote.viaByEnvironmentId.get(thread.environmentId);
     if (linked) {
       rememberQuery(searchQuery);
-      navigation.dispatch(
-        StackActions.push(
-          "LinkedThread",
-          linkedThreadRouteParams(
-            { environmentId: thread.environmentId, threadId: thread.id },
-            { viaEnvironmentId: linked.viaEnvironmentId, label: linked.label },
-            thread.title || null,
-          ),
+      if (searchQuery !== "" && clearsSearchOnOpen && workspace)
+        runWhenHomeCovered(() => workspace.cancelSearch("threads"));
+      selectDetail({
+        name: "LinkedThread",
+        params: linkedThreadRouteParams(
+          { environmentId: thread.environmentId, threadId: thread.id },
+          { viaEnvironmentId: linked.viaEnvironmentId, label: linked.label },
+          thread.title || null,
         ),
-      );
+      });
       return;
     }
     selectThreadRoute({ environmentId: String(thread.environmentId), threadId: String(thread.id) });
@@ -170,6 +171,7 @@ export function HomeRouteScreen() {
   };
 
   const threadListActions = useThreadListActions();
+  const linkedRemoteActions = useLinkedRemoteThreadActions(linkedRemote.viaByEnvironmentId);
   const {
     archiveThread,
     confirmDeleteThread,
@@ -184,6 +186,34 @@ export function HomeRouteScreen() {
     regenerateThreadTitle,
     unsettleThread,
   } = threadListActions;
+  const isLinkedThread = (thread: EnvironmentThreadShell) =>
+    linkedRemote.viaByEnvironmentId.has(thread.environmentId);
+  const handleArchiveThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread) ? linkedRemoteActions.archiveThread(thread) : archiveThread(thread);
+  const handleDeleteThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread)
+      ? linkedRemoteActions.archiveThread(thread)
+      : confirmDeleteThread(thread);
+  const handleSettleThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread) ? linkedRemoteActions.settleThread(thread) : settleThread(thread);
+  const handleUnsettleThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread) ? linkedRemoteActions.unsettleThread(thread) : unsettleThread(thread);
+  const handleSnoozeThread = (thread: EnvironmentThreadShell, snoozedUntil: string) =>
+    isLinkedThread(thread)
+      ? linkedRemoteActions.snoozeThread(thread, snoozedUntil)
+      : snoozeThread(thread, snoozedUntil);
+  const handleUnsnoozeThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread) ? linkedRemoteActions.unsnoozeThread(thread) : unsnoozeThread(thread);
+  const handlePinThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread) ? linkedRemoteActions.pinThread(thread) : pinThread(thread);
+  const handleUnpinThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread) ? linkedRemoteActions.unpinThread(thread) : unpinThread(thread);
+  const handleRenameThread = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread) ? linkedRemoteActions.renameThread(thread) : renameThread(thread);
+  const handleRegenerateThreadTitle = (thread: EnvironmentThreadShell) =>
+    isLinkedThread(thread)
+      ? linkedRemoteActions.regenerateThreadTitle(thread)
+      : regenerateThreadTitle(thread);
   const pendingTasks = usePendingNewTasks();
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
@@ -197,7 +227,7 @@ export function HomeRouteScreen() {
     const remoteItems = linkedRemote.environments.map((remote) => ({
       environmentId: remote.environmentId,
       label: remote.label,
-      icon: ENVIRONMENT_MACHINE_SYMBOLS.server,
+      icon: ENVIRONMENT_MACHINE_SYMBOLS[remote.machineKind],
       connectionState: "connected" as const,
       isPinned: false,
     }));
@@ -314,21 +344,22 @@ export function HomeRouteScreen() {
         catalogState={catalogState}
         environments={environments}
         linkedEnvironmentLabels={linkedRemote.environmentLabelsById}
+        linkedMachinesByEnvironmentId={linkedRemote.machineByEnvironmentId}
         linkedProvidersByEnvironmentId={linkedRemote.providersByEnvironmentId}
         linkedEnvironmentIds={linkedRemote.viaByEnvironmentId}
         onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
-        onArchiveThread={archiveThread}
-        onDeleteThread={confirmDeleteThread}
-        onSettleThread={settleThread}
-        onSnoozeThread={snoozeThread}
-        onUnsnoozeThread={unsnoozeThread}
-        onUnsettleThread={unsettleThread}
-        onPinThread={pinThread}
-        onUnpinThread={unpinThread}
+        onArchiveThread={handleArchiveThread}
+        onDeleteThread={handleDeleteThread}
+        onSettleThread={handleSettleThread}
+        onSnoozeThread={handleSnoozeThread}
+        onUnsnoozeThread={handleUnsnoozeThread}
+        onUnsettleThread={handleUnsettleThread}
+        onPinThread={handlePinThread}
+        onUnpinThread={handleUnpinThread}
         onSetThreadAutoSettle={setThreadAutoSettle}
         onMoveThread={moveThread}
-        onRenameThread={renameThread}
-        onRegenerateThreadTitle={regenerateThreadTitle}
+        onRenameThread={handleRenameThread}
+        onRegenerateThreadTitle={handleRegenerateThreadTitle}
         onEnvironmentChange={setSelectedEnvironmentId}
         onProjectChange={setSelectedProjectKey}
         onOpenSettings={() => selectTab("settings")}

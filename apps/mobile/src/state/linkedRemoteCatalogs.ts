@@ -1,22 +1,42 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironmentRemoteBridge } from "@t3tools/client-runtime/link-request";
 import {
   EMPTY_LINKED_REMOTE_CATALOG_PROJECTION,
   type LinkedRemoteCatalogInputEntry,
   type LinkedRemoteCatalogProjection,
+  type LinkedRemoteEnvironmentInfo,
+  type PeerLinkRemoteManageThreadAction,
   projectLinkedRemoteCatalogs,
-} from "@t3tools/client-runtime/linked-remote-catalog";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+} from "@t3tools/client-runtime/linked-thread";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  IsoDateTime,
+  type EnvironmentId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts/baseSchemas";
+import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { msg, useMessages } from "gt-react-native";
+import { useContext } from "react";
 
+import * as Dialog from "../components/ui/Dialog";
 import { peerLinkEnvironment } from "./peerLinks";
 import { environmentPresentations } from "./presentation";
 import type { ThreadRowPermissions } from "./thread-row-permissions";
+import { useAtomCommand } from "./use-atom-command";
 
 export const LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS: ThreadRowPermissions = {
   canOperateThread: false,
+  triageOnly: false,
+  canShareWithGuest: false,
+  canMoveThreads: false,
+  canGroupThreads: false,
+};
+
+export const LINKED_REMOTE_WRITABLE_ROW_PERMISSIONS: ThreadRowPermissions = {
+  canOperateThread: true,
   triageOnly: false,
   canShareWithGuest: false,
   canMoveThreads: false,
@@ -79,4 +99,73 @@ export function refreshLinkedRemoteCatalogs(registry: AtomRegistry.AtomRegistry)
       }),
     );
   }
+}
+
+export function useLinkedRemoteThreadActions(
+  viaByEnvironmentId: ReadonlyMap<EnvironmentId, LinkedRemoteEnvironmentInfo>,
+) {
+  const m = useMessages();
+  const registry = useContext(RegistryContext);
+  const manageThread = useAtomCommand(peerLinkEnvironment.remoteManageThread, {
+    reportFailure: false,
+  });
+
+  const runAction = async (
+    thread: EnvironmentThreadShell,
+    action: PeerLinkRemoteManageThreadAction,
+    extra?: { readonly snoozedUntil?: string; readonly title?: string },
+  ): Promise<boolean> => {
+    const linked = viaByEnvironmentId.get(thread.environmentId);
+    if (!linked || linked.access === "read-only") return false;
+    const result = await manageThread({
+      environmentId: linked.viaEnvironmentId,
+      input: {
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+        action,
+        ...(extra?.snoozedUntil ? { snoozedUntil: IsoDateTime.make(extra.snoozedUntil) } : {}),
+        ...(extra?.title ? { title: TrimmedNonEmptyString.make(extra.title) } : {}),
+      },
+    });
+    if (result._tag === "Failure") {
+      Dialog.alert(m(msg("Action failed")), Cause.pretty(result.cause));
+      return false;
+    }
+    registry.refresh(
+      peerLinkEnvironment.remoteCatalog({
+        environmentId: linked.viaEnvironmentId,
+        input: { environmentId: linked.environmentId, refresh: true },
+      }),
+    );
+    return true;
+  };
+
+  return {
+    pinThread: (thread: EnvironmentThreadShell) => runAction(thread, "pin"),
+    unpinThread: (thread: EnvironmentThreadShell) => runAction(thread, "unpin"),
+    settleThread: (thread: EnvironmentThreadShell) => runAction(thread, "settle"),
+    unsettleThread: (thread: EnvironmentThreadShell) => {
+      void runAction(thread, "unsettle");
+    },
+    snoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) =>
+      runAction(thread, "snooze", { snoozedUntil }),
+    unsnoozeThread: (thread: EnvironmentThreadShell) => runAction(thread, "unsnooze"),
+    archiveThread: (thread: EnvironmentThreadShell) => {
+      void runAction(thread, "archive");
+    },
+    regenerateThreadTitle: (thread: EnvironmentThreadShell) =>
+      runAction(thread, "regenerate_title"),
+    renameThread: (thread: EnvironmentThreadShell) => {
+      Dialog.prompt({
+        title: m(msg("Rename thread")),
+        initialValue: thread.title,
+        confirmText: m(msg({ context: "verb, confirms renaming a thread" })`Rename`),
+        onConfirm: (nextTitle) => {
+          const trimmed = nextTitle.trim();
+          if (trimmed === "" || trimmed === thread.title) return;
+          void runAction(thread, "rename", { title: trimmed });
+        },
+      });
+    },
+  };
 }

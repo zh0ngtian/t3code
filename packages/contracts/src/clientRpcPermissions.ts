@@ -117,6 +117,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksRemoteInterruptThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.peerLinksRemoteRespondQuestion]: AuthOrchestrationOperateScope,
   [WS_METHODS.peerLinksRemoteConfigureThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.peerLinksRemoteManageThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.peerLinksRemoteManageQueue]: AuthOrchestrationOperateScope,
+  [WS_METHODS.peerLinksRemoteForkThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.peerLinksRemoteSendAttachments]: AuthOrchestrationOperateScope,
   // Moving a thread ends its work here and starts it on the linked environment.
   [WS_METHODS.threadHandoffStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,

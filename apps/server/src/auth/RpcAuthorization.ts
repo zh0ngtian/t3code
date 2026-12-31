@@ -123,6 +123,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.peerLinksRemoteInterruptThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.peerLinksRemoteRespondQuestion]: AuthOrchestrationOperateScope,
   [WS_METHODS.peerLinksRemoteConfigureThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.peerLinksRemoteManageThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.peerLinksRemoteManageQueue]: AuthOrchestrationOperateScope,
+  [WS_METHODS.peerLinksRemoteForkThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.peerLinksRemoteSendAttachments]: AuthOrchestrationOperateScope,
   // Moving a thread drives the linked environment through this one's link.
   [WS_METHODS.threadHandoffOptions]: AuthOrchestrationReadScope,
   [WS_METHODS.threadHandoffStart]: AuthOrchestrationOperateScope,

@@ -14,6 +14,7 @@ type RootParams = ReactNavigation.RootParamList;
 /** A page the workspace's detail column shows on its own: what a list row selects. */
 export type WorkspaceDetail =
   | { readonly name: "Thread"; readonly params: RootParams["Thread"] }
+  | { readonly name: "LinkedThread"; readonly params: RootParams["LinkedThread"] }
   | { readonly name: "PullRequest"; readonly params: RootParams["PullRequest"] }
   | { readonly name: "Issue"; readonly params: RootParams["Issue"] };
 
@@ -47,8 +48,19 @@ function showsDetail(route: RouteLike, detail: WorkspaceDetail) {
   if (route.name !== detail.name) return false;
   const current = route.params as Readonly<Record<string, unknown>> | undefined;
   const target = detail.params as Readonly<Record<string, unknown>> | undefined;
-  if (detail.name !== "Thread") return sameChangeRequestRoute(detail.name, current, target);
-  return current?.environmentId === target?.environmentId && current?.threadId === target?.threadId;
+  if (detail.name === "Thread") {
+    return (
+      current?.environmentId === target?.environmentId && current?.threadId === target?.threadId
+    );
+  }
+  if (detail.name === "LinkedThread") {
+    return (
+      current?.viaEnvironmentId === target?.viaEnvironmentId &&
+      current?.environmentId === target?.environmentId &&
+      current?.threadId === target?.threadId
+    );
+  }
+  return sameChangeRequestRoute(detail.name, current, target);
 }
 
 // UIKit pops a card by native Back before the router hears of it, so a row tapped meanwhile
