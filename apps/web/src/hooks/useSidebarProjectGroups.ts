@@ -18,7 +18,6 @@ import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../state/environments";
 import { useProjects } from "../state/entities";
-import { useLinkedRemoteCatalogs } from "../state/linkedRemoteCatalogs";
 import { environmentProjects } from "../state/projects";
 import { environmentThreadShells } from "../state/threads";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
@@ -168,12 +167,7 @@ export function sortLogicalProjectsByRanks<
 }
 
 export function useSidebarProjectGroups(excludedEnvironmentIds?: ReadonlySet<EnvironmentId>) {
-  const localProjects = useProjects();
-  const linkedRemote = useLinkedRemoteCatalogs();
-  const projects =
-    linkedRemote.projects.length === 0
-      ? localProjects
-      : [...localProjects, ...linkedRemote.projects];
+  const projects = useProjects();
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const sortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
   const ranks = useProjectSortRanks(sortOrder, "visible");
@@ -190,10 +184,9 @@ export function useSidebarProjectGroups(excludedEnvironmentIds?: ReadonlySet<Env
       legacyProjectCwdPreferenceKey(project.workspaceRoot),
     ],
   });
-  const labels = new Map<EnvironmentId, string>([
-    ...environments.map((environment) => [environment.environmentId, environment.label] as const),
-    ...linkedRemote.environmentLabelsById,
-  ]);
+  const labels = new Map(
+    environments.map((environment) => [environment.environmentId, environment.label] as const),
+  );
   const unsortedGroups = buildSidebarProjectSnapshots(
     {
       projects: sortOrder === "manual" ? orderedProjects : projects,
