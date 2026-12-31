@@ -68,6 +68,24 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
       registry.refresh(list({ environmentId, input: {} }));
       registry.refresh(names({ environmentId, input: {} }));
     });
+  const remoteCatalog = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:peer-links:remote-catalog",
+    tag: WS_METHODS.peerLinksRemoteCatalog,
+    staleTimeMs: 15_000,
+  });
+  const refreshRemoteCatalog = (
+    registry: AtomRegistry.AtomRegistry,
+    viaEnvironmentId: EnvironmentId,
+    linkedEnvironmentId: EnvironmentId,
+  ) =>
+    Effect.sync(() => {
+      registry.refresh(
+        remoteCatalog({
+          environmentId: viaEnvironmentId,
+          input: { environmentId: linkedEnvironmentId },
+        }),
+      );
+    });
   /**
    * What a view of the thread last showed. It outlives the subscription for a while, so coming
    * back to the view shows the thread at once while the stream starts again.
@@ -161,6 +179,38 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
       label: "environment-data:peer-links:thread-item",
       tag: WS_METHODS.peerLinksThreadItem,
       idleTtlMs: 0,
+    }),
+    remoteCatalog,
+    refreshRemoteCatalog,
+    remoteLaunchThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:peer-links:remote-launch-thread",
+      tag: WS_METHODS.peerLinksRemoteLaunchThread,
+      onSuccess: ({ environmentId, input }, registry) =>
+        refreshRemoteCatalog(registry, environmentId, input.environmentId),
+    }),
+    remoteSendMessage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:peer-links:remote-send-message",
+      tag: WS_METHODS.peerLinksRemoteSendMessage,
+      onSuccess: ({ environmentId, input }, registry) =>
+        refreshRemoteCatalog(registry, environmentId, input.environmentId),
+    }),
+    remoteInterruptThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:peer-links:remote-interrupt-thread",
+      tag: WS_METHODS.peerLinksRemoteInterruptThread,
+      onSuccess: ({ environmentId, input }, registry) =>
+        refreshRemoteCatalog(registry, environmentId, input.environmentId),
+    }),
+    remoteRespondQuestion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:peer-links:remote-respond-question",
+      tag: WS_METHODS.peerLinksRemoteRespondQuestion,
+      onSuccess: ({ environmentId, input }, registry) =>
+        refreshRemoteCatalog(registry, environmentId, input.environmentId),
+    }),
+    remoteConfigureThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:peer-links:remote-configure-thread",
+      tag: WS_METHODS.peerLinksRemoteConfigureThread,
+      onSuccess: ({ environmentId, input }, registry) =>
+        refreshRemoteCatalog(registry, environmentId, input.environmentId),
     }),
     /** Asks for a one-time pairing with a linked environment. Its answer is a credential: never cached. */
     pairClient: createEnvironmentRpcCommand(runtime, {

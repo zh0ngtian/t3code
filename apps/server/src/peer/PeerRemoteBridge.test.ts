@@ -1,0 +1,327 @@
+import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  MessageId,
+  NonNegativeInt,
+  ProjectId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { PeerLink } from "@t3tools/contracts/peerLink";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+
+import * as PeerLinks from "./PeerLinks.ts";
+import * as PeerMcpClient from "./PeerMcpClient.ts";
+import * as PeerRemoteBridge from "./PeerRemoteBridge.ts";
+
+const PEER_ENV = EnvironmentId.make("env-remote-box");
+const PROJECT_ID = ProjectId.make("proj-1");
+const THREAD_ID = ThreadId.make("thread-1");
+const RUN_ID = RunId.make("run-1");
+const MESSAGE_ID = MessageId.make("msg-1");
+const PROVIDER_INSTANCE_ID = ProviderInstanceId.make("claudeAgent");
+const REQUEST_ID = RuntimeRequestId.make("req-1");
+const NOW_ISO = IsoDateTime.make("2026-12-31T08:00:00.000Z");
+
+const makeLink = (access: AuthMcpClientAccess): PeerLink => ({
+  environmentId: PEER_ENV,
+  label: "devbox_sg",
+  urls: ["http://10.199.201.213:3773"],
+  access,
+  linkedAt: DateTime.makeUnsafe("2026-12-30T00:00:00.000Z"),
+  expiresAt: DateTime.makeUnsafe("2027-01-30T00:00:00.000Z"),
+  lastReachedAt: null,
+  lastError: null,
+});
+
+interface RecordedCall {
+  readonly tool: string;
+  readonly arguments: Record<string, unknown>;
+  readonly limits: PeerMcpClient.PeerCallLimits;
+}
+
+const makeTestLayer = (options: {
+  readonly link?: PeerLink | null;
+  readonly disabled?: string;
+  readonly onCall?: (call: RecordedCall) => Effect.Effect<unknown, OrchestratorMcpFailure>;
+}) => {
+  const calls: Array<RecordedCall> = [];
+  const linksLayer = Layer.succeed(PeerLinks.PeerLinks, {
+    ...(options.disabled === undefined ? {} : { disabled: options.disabled }),
+    link: () => Effect.die("unused"),
+    linkUnlessLinked: () => Effect.die("unused"),
+    list: Effect.succeed([]),
+    names: Effect.succeed([]),
+    get: (environmentId) =>
+      Effect.succeed(
+        options.link && options.link.environmentId === environmentId
+          ? Option.some(options.link)
+          : Option.none(),
+      ),
+    unlink: () => Effect.die("unused"),
+    resolve: () => Effect.die("unused"),
+    recordOutcome: () => Effect.void,
+    recordExpiry: () => Effect.void,
+  });
+
+  const mcpLayer = Layer.succeed(PeerMcpClient.PeerMcpClient, {
+    call: (input) => {
+      const recorded: RecordedCall = {
+        tool: input.tool,
+        arguments: input.arguments,
+        limits: input.limits,
+      };
+      calls.push(recorded);
+      if (options.onCall !== undefined) {
+        return options.onCall(recorded) as Effect.Effect<
+          (typeof input.success)["Type"],
+          OrchestratorMcpFailure
+        >;
+      }
+      return Effect.fail(
+        new OrchestratorMcpFailure({ code: "invalid_request", message: `Unhandled ${input.tool}` }),
+      );
+    },
+  });
+
+  const bridgeLayer = PeerRemoteBridge.layer.pipe(Layer.provide(Layer.merge(linksLayer, mcpLayer)));
+  return { calls, bridgeLayer };
+};
+
+const defaultCatalogHandler = (call: RecordedCall) => {
+  if (call.tool === "t3_project_list") {
+    return Effect.succeed({
+      projects: [
+        {
+          id: PROJECT_ID,
+          title: "Backend",
+          workspaceRoot: "/srv/backend",
+          archivedAt: null,
+        },
+      ],
+      nextCursor: null,
+    });
+  }
+  if (call.tool === "t3_thread_list") {
+    return Effect.succeed({
+      projectId: null,
+      currentThreadId: null,
+      threads: [
+        {
+          threadId: THREAD_ID,
+          projectId: PROJECT_ID,
+          title: "Investigate prod latency",
+          createdBy: "user",
+          creationSource: "web",
+          status: "idle",
+          latestRunId: RUN_ID,
+          providerInstanceId: PROVIDER_INSTANCE_ID,
+          model: "claude-sonnet-4-6",
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          linkedPullRequest: null,
+          settled: false,
+          settledAt: null,
+          snoozed: false,
+          snoozedUntil: null,
+          waitingForInput: false,
+          parentThreadId: null,
+          relationshipToParent: null,
+          readOnly: false,
+          itemCount: NonNegativeInt.make(4),
+          createdAt: NOW_ISO,
+          updatedAt: NOW_ISO,
+        },
+      ],
+      nextCursor: null,
+      total: NonNegativeInt.make(1),
+    });
+  }
+  if (call.tool === "orchestrator_capabilities") {
+    return Effect.succeed({
+      parentThreadId: null,
+      inheritedProviderInstanceId: null,
+      inheritedModel: null,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      providers: [],
+      features: {
+        appOwnedSubagents: true,
+        asyncPolling: true,
+        cancellation: true,
+        batchThreadCreation: true,
+        threadManagement: true,
+        incrementalThreadRead: true,
+        scheduledTasks: true,
+        maxBatchThreads: 10,
+      },
+    });
+  }
+  if (call.tool === "t3_thread_send") {
+    return Effect.succeed({
+      threadId: THREAD_ID,
+      messageId: MESSAGE_ID,
+      runId: RUN_ID,
+      status: "running",
+      delivery: "started",
+    });
+  }
+  if (call.tool === "t3_thread_launch") {
+    return Effect.succeed({
+      threadId: THREAD_ID,
+      projectId: PROJECT_ID,
+      modelSelection: {
+        providerInstanceId: PROVIDER_INSTANCE_ID,
+        model: "claude-sonnet-4-6",
+      },
+      runId: RUN_ID,
+      status: "running",
+    });
+  }
+  if (call.tool === "t3_thread_interrupt") {
+    return Effect.succeed({
+      threadId: THREAD_ID,
+      runId: RUN_ID,
+      status: "interrupt_requested",
+    });
+  }
+  if (call.tool === "t3_pending_request" || call.tool === "t3_thread_configure") {
+    return Effect.succeed({ sequence: NonNegativeInt.make(12) });
+  }
+  return Effect.fail(
+    new OrchestratorMcpFailure({ code: "invalid_request", message: `Unexpected ${call.tool}` }),
+  );
+};
+
+describe("PeerRemoteBridge", () => {
+  it.effect("fetches, caches, refreshes, and invalidates catalog on write", () =>
+    Effect.gen(function* () {
+      const { calls, bridgeLayer } = makeTestLayer({
+        link: makeLink("full-access"),
+        onCall: defaultCatalogHandler,
+      });
+      yield* Effect.gen(function* () {
+        const bridge = yield* PeerRemoteBridge.PeerRemoteBridge;
+        const first = yield* bridge.listCatalog({ environmentId: PEER_ENV });
+        expect(first.label).toBe("devbox_sg");
+        expect(first.canWriteAllThreads).toBe(true);
+        expect(first.projects).toHaveLength(1);
+        expect(first.threads).toHaveLength(1);
+        expect(calls.length).toBe(3);
+
+        // Cached within TTL
+        const second = yield* bridge.listCatalog({ environmentId: PEER_ENV });
+        expect(second.fetchedAt).toEqual(first.fetchedAt);
+        expect(calls.length).toBe(3);
+
+        // Explicit refresh bypasses cache
+        yield* bridge.listCatalog({ environmentId: PEER_ENV, refresh: true });
+        expect(calls.length).toBe(6);
+
+        // Writing invalidates cache
+        const sent = yield* bridge.sendMessage({
+          environmentId: PEER_ENV,
+          threadId: THREAD_ID,
+          message: "check logs",
+          mode: "auto",
+          clientRequestId: "req-123",
+        });
+        expect(sent.delivery).toBe("started");
+        expect(calls[6]).toMatchObject({
+          tool: "t3_thread_send",
+          arguments: {
+            threadId: THREAD_ID,
+            message: "check logs",
+            mode: "auto",
+            clientRequestId: "req-123",
+          },
+          limits: { runtimeMode: "full-access", interactionMode: "default" },
+        });
+
+        yield* bridge.listCatalog({ environmentId: PEER_ENV });
+        expect(calls.length).toBe(10);
+      }).pipe(Effect.provide(bridgeLayer));
+    }),
+  );
+
+  it.effect("forwards launch, interrupt, question response, and configure calls", () =>
+    Effect.gen(function* () {
+      const { calls, bridgeLayer } = makeTestLayer({
+        link: makeLink("full-access"),
+        onCall: defaultCatalogHandler,
+      });
+      yield* Effect.gen(function* () {
+        const bridge = yield* PeerRemoteBridge.PeerRemoteBridge;
+        const launched = yield* bridge.launchThread({
+          environmentId: PEER_ENV,
+          projectId: PROJECT_ID,
+          title: "New remote thread",
+          message: "hello",
+        });
+        expect(launched.threadId).toBe(THREAD_ID);
+
+        const stopped = yield* bridge.interruptThread({
+          environmentId: PEER_ENV,
+          threadId: THREAD_ID,
+        });
+        expect(stopped.status).toBe("interrupt_requested");
+
+        const answered = yield* bridge.respondQuestion({
+          environmentId: PEER_ENV,
+          threadId: THREAD_ID,
+          requestId: REQUEST_ID,
+          answers: { q1: "Yes" },
+        });
+        expect(answered.sequence).toBe(12);
+
+        const configured = yield* bridge.configureThread({
+          environmentId: PEER_ENV,
+          threadId: THREAD_ID,
+          modelSelection: {
+            instanceId: PROVIDER_INSTANCE_ID,
+            model: "claude-sonnet-4-6",
+          },
+        });
+        expect(configured.sequence).toBe(12);
+
+        expect(calls.map((c) => c.tool)).toEqual([
+          "t3_thread_launch",
+          "t3_thread_interrupt",
+          "t3_pending_request",
+          "t3_thread_configure",
+        ]);
+      }).pipe(Effect.provide(bridgeLayer));
+    }),
+  );
+
+  it.effect("refuses writes on read-only links while allowing catalog reads", () =>
+    Effect.gen(function* () {
+      const { bridgeLayer } = makeTestLayer({
+        link: makeLink("read-only"),
+        onCall: defaultCatalogHandler,
+      });
+      yield* Effect.gen(function* () {
+        const bridge = yield* PeerRemoteBridge.PeerRemoteBridge;
+        const catalog = yield* bridge.listCatalog({ environmentId: PEER_ENV });
+        expect(catalog.canWriteAllThreads).toBe(false);
+
+        const err = yield* bridge
+          .sendMessage({
+            environmentId: PEER_ENV,
+            threadId: THREAD_ID,
+            message: "hi",
+          })
+          .pipe(Effect.flip);
+        expect(err.reason).toBe("denied");
+      }).pipe(Effect.provide(bridgeLayer));
+    }),
+  );
+});

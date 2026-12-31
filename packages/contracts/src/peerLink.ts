@@ -1,7 +1,32 @@
 import * as Schema from "effect/Schema";
 
 import { AuthEnvironmentScope, AuthMcpClientAccess } from "./auth.ts";
-import { EnvironmentId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "./baseSchemas.ts";
+import { ModelSelection } from "./modelSelection.ts";
+import { OrchestrationV2RunStatus } from "./orchestrationV2.ts";
+import {
+  OrchestratorMcpClientRequestId,
+  OrchestratorMcpModelSelection,
+  OrchestratorMcpProviderCapability,
+  OrchestratorMcpThreadSendResult,
+  OrchestratorMcpThreadStatus,
+} from "./orchestratorMcp.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
+import {
+  ProviderInteractionMode,
+  ProviderUserInputAnswers,
+  RuntimeMode,
+} from "./providerPolicy.ts";
 
 /**
  * A link from this environment to another one (the peer). This environment
@@ -312,6 +337,151 @@ export class ThreadHandoffError extends Schema.TaggedError<ThreadHandoffError>()
   "ThreadHandoffError",
   {
     reason: Schema.Literals(["not_found", "refused", "failed", "project_required"]),
+    message: Schema.String,
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
+) {}
+
+export const PeerLinkRemoteProject = Schema.Struct({
+  projectId: ProjectId,
+  title: Schema.String,
+  workspaceRoot: Schema.String,
+  archivedAt: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
+});
+export type PeerLinkRemoteProject = typeof PeerLinkRemoteProject.Type;
+
+export const PeerLinkRemoteThread = Schema.Struct({
+  threadId: ThreadId,
+  projectId: Schema.NullOr(ProjectId),
+  title: Schema.String,
+  status: OrchestratorMcpThreadStatus,
+  providerInstanceId: ProviderInstanceId,
+  model: Schema.String,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+  settled: Schema.Boolean,
+  snoozed: Schema.Boolean,
+  pinned: Schema.optional(Schema.Boolean),
+  waitingForInput: Schema.optional(Schema.Boolean),
+  parentThreadId: Schema.NullOr(ThreadId),
+  itemCount: NonNegativeInt,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type PeerLinkRemoteThread = typeof PeerLinkRemoteThread.Type;
+
+export const PeerLinkRemoteCatalogInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  refresh: Schema.optionalKey(Schema.Boolean),
+});
+export type PeerLinkRemoteCatalogInput = typeof PeerLinkRemoteCatalogInput.Type;
+
+export const PeerLinkRemoteCatalogResult = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: Schema.String,
+  access: AuthMcpClientAccess,
+  canWriteAllThreads: Schema.Boolean,
+  projects: Schema.Array(PeerLinkRemoteProject),
+  threads: Schema.Array(PeerLinkRemoteThread),
+  providers: Schema.Array(OrchestratorMcpProviderCapability),
+  fetchedAt: Schema.DateTimeUtc,
+});
+export type PeerLinkRemoteCatalogResult = typeof PeerLinkRemoteCatalogResult.Type;
+
+export const PeerLinkRemoteLaunchThreadInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  projectId: Schema.optionalKey(ProjectId),
+  scratch: Schema.optionalKey(Schema.Boolean),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
+  generateTitle: Schema.optionalKey(Schema.Boolean),
+  modelSelection: Schema.optionalKey(OrchestratorMcpModelSelection),
+  runtimeMode: Schema.optionalKey(RuntimeMode),
+  interactionMode: Schema.optionalKey(ProviderInteractionMode),
+  message: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120_000))),
+  clientRequestId: Schema.optionalKey(OrchestratorMcpClientRequestId),
+});
+export type PeerLinkRemoteLaunchThreadInput = typeof PeerLinkRemoteLaunchThreadInput.Type;
+
+export const PeerLinkRemoteLaunchThreadResult = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  projectId: ProjectId,
+  modelSelection: ModelSelection,
+  runId: Schema.NullOr(RunId),
+  status: Schema.NullOr(OrchestrationV2RunStatus),
+});
+export type PeerLinkRemoteLaunchThreadResult = typeof PeerLinkRemoteLaunchThreadResult.Type;
+
+export const PeerLinkRemoteSendMessageInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  message: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)),
+  mode: Schema.optionalKey(Schema.Literals(["auto", "queue", "steer", "restart"])),
+  freshContext: Schema.optionalKey(Schema.Boolean),
+  clientRequestId: Schema.optionalKey(OrchestratorMcpClientRequestId),
+});
+export type PeerLinkRemoteSendMessageInput = typeof PeerLinkRemoteSendMessageInput.Type;
+
+export const PeerLinkRemoteSendMessageResult = OrchestratorMcpThreadSendResult;
+export type PeerLinkRemoteSendMessageResult = typeof PeerLinkRemoteSendMessageResult.Type;
+
+export const PeerLinkRemoteInterruptThreadInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  runId: Schema.optionalKey(RunId),
+  stop: Schema.optionalKey(Schema.Boolean),
+  forceStop: Schema.optionalKey(Schema.Boolean),
+  clientRequestId: Schema.optionalKey(OrchestratorMcpClientRequestId),
+});
+export type PeerLinkRemoteInterruptThreadInput = typeof PeerLinkRemoteInterruptThreadInput.Type;
+
+export const PeerLinkRemoteInterruptThreadResult = Schema.Struct({
+  threadId: ThreadId,
+  runId: Schema.NullOr(RunId),
+  status: Schema.String,
+});
+export type PeerLinkRemoteInterruptThreadResult = typeof PeerLinkRemoteInterruptThreadResult.Type;
+
+export const PeerLinkRemoteRespondQuestionInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+  answers: ProviderUserInputAnswers,
+});
+export type PeerLinkRemoteRespondQuestionInput = typeof PeerLinkRemoteRespondQuestionInput.Type;
+
+export const PeerLinkRemoteRespondQuestionResult = Schema.Struct({
+  sequence: NonNegativeInt,
+});
+export type PeerLinkRemoteRespondQuestionResult = typeof PeerLinkRemoteRespondQuestionResult.Type;
+
+export const PeerLinkRemoteConfigureThreadInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  modelSelection: OrchestratorMcpModelSelection,
+});
+export type PeerLinkRemoteConfigureThreadInput = typeof PeerLinkRemoteConfigureThreadInput.Type;
+
+export const PeerLinkRemoteConfigureThreadResult = Schema.Struct({
+  sequence: NonNegativeInt,
+});
+export type PeerLinkRemoteConfigureThreadResult = typeof PeerLinkRemoteConfigureThreadResult.Type;
+
+/** Why a bridged catalog read or write to a linked environment failed. */
+export class PeerLinkRemoteError extends Schema.TaggedError<PeerLinkRemoteError>()(
+  "PeerLinkRemoteError",
+  {
+    reason: Schema.Literals([
+      "disabled",
+      "unknown_link",
+      "expired",
+      "denied",
+      "unreachable",
+      "invalid_request",
+      "not_found",
+      "remote_error",
+    ]),
+    label: Schema.NullOr(Schema.String),
     message: Schema.String,
     cause: Schema.optionalKey(Schema.Defect()),
   },

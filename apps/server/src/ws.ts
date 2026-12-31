@@ -147,6 +147,7 @@ import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts"
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
+import * as PeerRemoteBridge from "./peer/PeerRemoteBridge.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 
@@ -3557,6 +3558,7 @@ const layerWsRpc = (
         const peerLinks = yield* PeerLinks.PeerLinks;
         const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
+        const peerRemoteBridge = yield* PeerRemoteBridge.PeerRemoteBridge;
         const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
         const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
         const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
@@ -4406,6 +4408,24 @@ const layerWsRpc = (
           [WS_METHODS.peerLinksThreadItem]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(peerThreadRelay.item(input)),
+            ),
+          [WS_METHODS.peerLinksRemoteCatalog]: (input) => peerRemoteBridge.listCatalog(input),
+          [WS_METHODS.peerLinksRemoteLaunchThread]: (input) => peerRemoteBridge.launchThread(input),
+          [WS_METHODS.peerLinksRemoteSendMessage]: (input) =>
+            Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+              Effect.andThen(peerRemoteBridge.sendMessage(input)),
+            ),
+          [WS_METHODS.peerLinksRemoteInterruptThread]: (input) =>
+            Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+              Effect.andThen(peerRemoteBridge.interruptThread(input)),
+            ),
+          [WS_METHODS.peerLinksRemoteRespondQuestion]: (input) =>
+            Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+              Effect.andThen(peerRemoteBridge.respondQuestion(input)),
+            ),
+          [WS_METHODS.peerLinksRemoteConfigureThread]: (input) =>
+            Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+              Effect.andThen(peerRemoteBridge.configureThread(input)),
             ),
           [WS_METHODS.peerLinksPairClient]: (input) =>
             peerClientPairing.request(input, currentSession),
@@ -5326,6 +5346,7 @@ export const layer = Layer.unwrap(
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
+    const peerRemoteBridge = yield* PeerRemoteBridge.PeerRemoteBridge;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
@@ -5377,6 +5398,7 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
+              Layer.provide(Layer.succeed(PeerRemoteBridge.PeerRemoteBridge, peerRemoteBridge)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
               Layer.provide(

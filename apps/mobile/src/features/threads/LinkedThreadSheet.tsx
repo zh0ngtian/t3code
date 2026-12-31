@@ -1,13 +1,19 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   StackActions,
   useIsFocused,
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
+import { offersLinkedEnvironmentRemoteBridge } from "@t3tools/client-runtime/link-request";
 import {
   isLinkedThreadWorking,
   linkedThreadFailure,
+  linkedThreadHasPendingApproval,
+  linkedThreadPendingQuestions,
+  linkedThreadWriteAccess,
   type LinkedThreadFailure,
+  type LinkedThreadPendingQuestion,
   type LinkedThreadTarget,
 } from "@t3tools/client-runtime/linked-thread";
 import {
@@ -22,10 +28,11 @@ import {
 } from "@t3tools/client-runtime/state/threads";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { markdownWithCodexArtifactTemplateNames } from "@t3tools/shared/codexArtifactTemplatesMarkdown";
+import * as Cause from "effect/Cause";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type * as React from "react";
-import { AppState, Pressable, ScrollView, View } from "react-native";
+import { AppState, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -44,6 +51,7 @@ import {
 import { useConnectLinkedEnvironment, useLinkedThreadView } from "../../state/linkedThread";
 import { peerLinkEnvironment } from "../../state/peerLinks";
 import { useEnvironmentQuery } from "../../state/query";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import type { LinkedThreadRouteParams } from "./linkedThreadRoute";
 import { ReadOnlyComposerBar } from "./ReadOnlyComposerBar";
@@ -271,6 +279,229 @@ const nowTimestampMs = () => performance.now();
  * never connects to the linked one, so the view only reads. It shows in the inspector, where
  * `presentation` maximizes it, or as its own screen, where `presentation` closes it.
  */
+function makeMobileRequestId(): string {
+  return `mobile-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function LinkedMobileQuestionCard(props: {
+  readonly question: LinkedThreadPendingQuestion;
+  readonly submitting: boolean;
+  readonly onSubmit: (answers: Record<string, unknown>) => Promise<void>;
+}) {
+  const gt = useGT();
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  return (
+    <View className="gap-2.5 rounded-2xl border border-border bg-card p-3">
+      {props.question.questions.map((entry) => {
+        const current = answers[entry.id] ?? "";
+        return (
+          <View key={entry.id} className="gap-1.5">
+            <Text className="text-xs text-foreground-muted">{entry.header}</Text>
+            <Text className="text-sm text-foreground">{entry.question}</Text>
+            {entry.options.length > 0 ? (
+              <View className="flex-row flex-wrap gap-1.5">
+                {entry.options.map((option) => {
+                  const selected = current === option.label;
+                  return (
+                    <Pressable
+                      key={option.label}
+                      onPress={() => setAnswers((prev) => ({ ...prev, [entry.id]: option.label }))}
+                      className={
+                        selected
+                          ? "rounded-full bg-primary px-2.5 py-1"
+                          : "rounded-full border border-border px-2.5 py-1"
+                      }
+                    >
+                      <Text
+                        className={
+                          selected ? "text-xs text-primary-foreground" : "text-xs text-foreground"
+                        }
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+            <TextInput
+              value={current}
+              onChangeText={(value) => setAnswers((prev) => ({ ...prev, [entry.id]: value }))}
+              placeholder={gt`Type your answer…`}
+              className="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+            />
+          </View>
+        );
+      })}
+      <View className="flex-row justify-end">
+        <Button
+          size="compact"
+          tone="primary"
+          label={gt`Submit answer`}
+          loading={props.submitting}
+          disabled={props.submitting}
+          onPress={() => void props.onSubmit(answers)}
+        />
+      </View>
+    </View>
+  );
+}
+
+function LinkedMobileInteractiveComposer(props: {
+  readonly target: LinkedThreadTarget;
+  readonly via: string;
+  readonly working: boolean;
+  readonly pendingQuestions: ReadonlyArray<LinkedThreadPendingQuestion>;
+  readonly hasPendingApproval: boolean;
+  readonly notice?: React.ReactNode;
+}) {
+  const { target, via } = props;
+  const gt = useGT();
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [answeringId, setAnsweringId] = useState<string | null>(null);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const sendMessage = useAtomCommand(peerLinkEnvironment.remoteSendMessage, {
+    reportFailure: false,
+  });
+  const interruptThread = useAtomCommand(peerLinkEnvironment.remoteInterruptThread, {
+    reportFailure: false,
+  });
+  const respondQuestion = useAtomCommand(peerLinkEnvironment.remoteRespondQuestion, {
+    reportFailure: false,
+  });
+
+  const handleSend = async () => {
+    const trimmed = draft.trim();
+    if (trimmed === "" || sending) return;
+    setSending(true);
+    setErrorText(null);
+    try {
+      const sent = await sendMessage({
+        environmentId: target.viaEnvironmentId,
+        input: {
+          environmentId: target.environmentId,
+          threadId: target.threadId,
+          message: trimmed,
+          mode: "auto",
+          clientRequestId: makeMobileRequestId(),
+        },
+      });
+      if (sent._tag === "Success") {
+        setDraft("");
+      } else {
+        setErrorText(Cause.pretty(sent.cause));
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleStop = async () => {
+    if (stopping) return;
+    setStopping(true);
+    setErrorText(null);
+    try {
+      const result = await interruptThread({
+        environmentId: target.viaEnvironmentId,
+        input: {
+          environmentId: target.environmentId,
+          threadId: target.threadId,
+          stop: true,
+          clientRequestId: makeMobileRequestId(),
+        },
+      });
+      if (result._tag === "Failure") {
+        setErrorText(Cause.pretty(result.cause));
+      }
+    } finally {
+      setStopping(false);
+    }
+  };
+
+  return (
+    <View className="gap-2">
+      {props.notice}
+      {props.hasPendingApproval ? (
+        <View className="rounded-2xl border border-warning-border bg-warning/15 px-3 py-2">
+          <Text className="text-xs text-foreground">
+            {gt`Permission approvals cannot be submitted over a link. Approve directly on ${{ label: target.label }} or use auto/full-access.`}
+          </Text>
+        </View>
+      ) : null}
+      {props.pendingQuestions.map((question) => (
+        <LinkedMobileQuestionCard
+          key={question.requestId}
+          question={question}
+          submitting={answeringId === question.requestId}
+          onSubmit={async (answers) => {
+            setAnsweringId(question.requestId);
+            setErrorText(null);
+            try {
+              const result = await respondQuestion({
+                environmentId: target.viaEnvironmentId,
+                input: {
+                  environmentId: target.environmentId,
+                  threadId: target.threadId,
+                  requestId: question.requestId,
+                  answers,
+                },
+              });
+              if (result._tag === "Failure") {
+                setErrorText(Cause.pretty(result.cause));
+              }
+            } finally {
+              setAnsweringId(null);
+            }
+          }}
+        />
+      ))}
+      {errorText ? <Text className="px-1 text-xs text-danger-foreground">{errorText}</Text> : null}
+      <View className="gap-2 rounded-2xl border border-border bg-card p-2.5">
+        <TextInput
+          multiline
+          value={draft}
+          onChangeText={setDraft}
+          placeholder={
+            props.working
+              ? gt`Send a follow-up on ${{ label: target.label }}…`
+              : gt`Message ${{ label: target.label }} via ${{ via }}…`
+          }
+          className="max-h-28 min-h-10 px-1.5 py-1 text-sm text-foreground"
+        />
+        <View className="flex-row items-center justify-between gap-2">
+          <Text numberOfLines={1} className="flex-1 text-xs text-foreground-muted">
+            {props.working
+              ? gt`On ${{ label: target.label }} via ${{ via }} · Working`
+              : gt`On ${{ label: target.label }} via ${{ via }}`}
+          </Text>
+          <View className="flex-row items-center gap-1.5">
+            {props.working ? (
+              <Button
+                size="compact"
+                tone="secondary"
+                label={gt`Stop`}
+                loading={stopping}
+                disabled={stopping}
+                onPress={() => void handleStop()}
+              />
+            ) : null}
+            <Button
+              size="compact"
+              tone="primary"
+              label={gt`Send`}
+              loading={sending}
+              disabled={sending || draft.trim() === ""}
+              onPress={() => void handleSend()}
+            />
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function LinkedThreadView(props: {
   readonly target: LinkedThreadTarget;
   /** Closes the screen by going back when absent. */
@@ -284,10 +515,22 @@ export function LinkedThreadView(props: {
   const presentation = props.presentation ?? { onClose: () => navigation.goBack() };
   const inInspector = "onMaximize" in presentation;
   const insets = useSafeAreaInsets();
-  const via =
-    useEnvironments().environments.find(
-      (environment) => environment.environmentId === target.viaEnvironmentId,
-    )?.label ?? gt`this environment`;
+  const viaEnvironment = useEnvironments().environments.find(
+    (environment) => environment.environmentId === target.viaEnvironmentId,
+  );
+  const via = viaEnvironment?.label ?? gt`this environment`;
+  const offersBridge = offersLinkedEnvironmentRemoteBridge(viaEnvironment?.serverConfig);
+  const canOperate = useAtomValue(
+    peerLinkEnvironment.remoteSendMessage.permissionAtom(target.viaEnvironmentId),
+  );
+  const catalogQuery = useEnvironmentQuery(
+    offersBridge
+      ? peerLinkEnvironment.remoteCatalog({
+          environmentId: target.viaEnvironmentId,
+          input: { environmentId: target.environmentId },
+        })
+      : null,
+  );
   // The stream runs only while this screen is the one being looked at.
   const focused = useIsFocused();
   const appActive = useSyncExternalStore(subscribeAppState, appIsActive);
@@ -609,19 +852,12 @@ export function LinkedThreadView(props: {
           className="gap-2 px-3 pt-1.5"
           style={{ paddingBottom: Math.max(insets.bottom, 10) + 6 }}
         >
-          <LinkedThreadComposer
-            label={label}
-            via={via}
-            working={working}
-            action={
-              <Button
-                tone="secondary"
-                label={gt`Connect to interact`}
-                loading={connectState.phase === "connecting"}
-                onPress={() => void connect()}
-              />
-            }
-            notice={
+          {(() => {
+            const writeAccess =
+              offersBridge && canOperate
+                ? linkedThreadWriteAccess({ access: catalogQuery.data?.access, projection })
+                : "read_only";
+            const connectNotice =
               connectState.phase === "connecting" ? (
                 <Text
                   accessibilityLiveRegion="polite"
@@ -644,9 +880,36 @@ export function LinkedThreadView(props: {
                     </T>
                   </Text>
                 </View>
-              ) : null
+              ) : null;
+            if (writeAccess === "writable" && projection !== null) {
+              return (
+                <LinkedMobileInteractiveComposer
+                  target={target}
+                  via={via}
+                  working={working}
+                  pendingQuestions={linkedThreadPendingQuestions(projection)}
+                  hasPendingApproval={linkedThreadHasPendingApproval(projection)}
+                  notice={connectNotice}
+                />
+              );
             }
-          />
+            return (
+              <LinkedThreadComposer
+                label={label}
+                via={via}
+                working={working}
+                action={
+                  <Button
+                    tone="secondary"
+                    label={gt`Connect to interact`}
+                    loading={connectState.phase === "connecting"}
+                    onPress={() => void connect()}
+                  />
+                }
+                notice={connectNotice}
+              />
+            );
+          })()}
         </View>
       </ScreenContent>
     </View>

@@ -30,6 +30,19 @@ import {
   PeerLinkCreateInput,
   PeerLinkError,
   PeerLinkName,
+  PeerLinkRemoteCatalogInput,
+  PeerLinkRemoteCatalogResult,
+  PeerLinkRemoteConfigureThreadInput,
+  PeerLinkRemoteConfigureThreadResult,
+  PeerLinkRemoteError,
+  PeerLinkRemoteInterruptThreadInput,
+  PeerLinkRemoteInterruptThreadResult,
+  PeerLinkRemoteLaunchThreadInput,
+  PeerLinkRemoteLaunchThreadResult,
+  PeerLinkRemoteRespondQuestionInput,
+  PeerLinkRemoteRespondQuestionResult,
+  PeerLinkRemoteSendMessageInput,
+  PeerLinkRemoteSendMessageResult,
   PeerLinkRemoveInput,
   PeerLinkRemoveResult,
   PeerLinkRequestAnswerInput,
@@ -679,6 +692,12 @@ export const WS_METHODS = {
   peerLinksSubscribeThread: "peerLinks.subscribeThread",
   peerLinksThreadHistoryPage: "peerLinks.threadHistoryPage",
   peerLinksThreadItem: "peerLinks.threadItem",
+  peerLinksRemoteCatalog: "peerLinks.remoteCatalog",
+  peerLinksRemoteLaunchThread: "peerLinks.remoteLaunchThread",
+  peerLinksRemoteSendMessage: "peerLinks.remoteSendMessage",
+  peerLinksRemoteInterruptThread: "peerLinks.remoteInterruptThread",
+  peerLinksRemoteRespondQuestion: "peerLinks.remoteRespondQuestion",
+  peerLinksRemoteConfigureThread: "peerLinks.remoteConfigureThread",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
@@ -1174,6 +1193,42 @@ const WsPeerLinksThreadItemRpc = Rpc.make(WS_METHODS.peerLinksThreadItem, {
   payload: PeerLinkThreadItemInput,
   success: OrchestrationV2RpcSchemas.getTurnItem.output,
   error: Schema.Union([PeerLinkThreadReadError, EnvironmentAuthorizationError]),
+});
+
+const WsPeerLinksRemoteCatalogRpc = Rpc.make(WS_METHODS.peerLinksRemoteCatalog, {
+  payload: PeerLinkRemoteCatalogInput,
+  success: PeerLinkRemoteCatalogResult,
+  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
+});
+
+const WsPeerLinksRemoteLaunchThreadRpc = Rpc.make(WS_METHODS.peerLinksRemoteLaunchThread, {
+  payload: PeerLinkRemoteLaunchThreadInput,
+  success: PeerLinkRemoteLaunchThreadResult,
+  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
+});
+
+const WsPeerLinksRemoteSendMessageRpc = Rpc.make(WS_METHODS.peerLinksRemoteSendMessage, {
+  payload: PeerLinkRemoteSendMessageInput,
+  success: PeerLinkRemoteSendMessageResult,
+  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
+});
+
+const WsPeerLinksRemoteInterruptThreadRpc = Rpc.make(WS_METHODS.peerLinksRemoteInterruptThread, {
+  payload: PeerLinkRemoteInterruptThreadInput,
+  success: PeerLinkRemoteInterruptThreadResult,
+  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
+});
+
+const WsPeerLinksRemoteRespondQuestionRpc = Rpc.make(WS_METHODS.peerLinksRemoteRespondQuestion, {
+  payload: PeerLinkRemoteRespondQuestionInput,
+  success: PeerLinkRemoteRespondQuestionResult,
+  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
+});
+
+const WsPeerLinksRemoteConfigureThreadRpc = Rpc.make(WS_METHODS.peerLinksRemoteConfigureThread, {
+  payload: PeerLinkRemoteConfigureThreadInput,
+  success: PeerLinkRemoteConfigureThreadResult,
+  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksPairClientRpc = Rpc.make(WS_METHODS.peerLinksPairClient, {
@@ -2875,6 +2930,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksSubscribeThreadRpc,
   WsPeerLinksThreadHistoryPageRpc,
   WsPeerLinksThreadItemRpc,
+  WsPeerLinksRemoteCatalogRpc,
+  WsPeerLinksRemoteLaunchThreadRpc,
+  WsPeerLinksRemoteSendMessageRpc,
+  WsPeerLinksRemoteInterruptThreadRpc,
+  WsPeerLinksRemoteRespondQuestionRpc,
+  WsPeerLinksRemoteConfigureThreadRpc,
   WsPeerLinksPairClientRpc,
   WsPeerLinksPairLinkRpc,
   WsServerDiscoverSourceControlRpc,
