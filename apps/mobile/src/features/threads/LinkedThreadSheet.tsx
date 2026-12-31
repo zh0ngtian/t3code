@@ -376,24 +376,21 @@ function LinkedMobileInteractiveComposer(props: {
     if (trimmed === "" || sending) return;
     setSending(true);
     setErrorText(null);
-    try {
-      const sent = await sendMessage({
-        environmentId: target.viaEnvironmentId,
-        input: {
-          environmentId: target.environmentId,
-          threadId: target.threadId,
-          message: trimmed,
-          mode: "auto",
-          clientRequestId: makeMobileRequestId(),
-        },
-      });
-      if (sent._tag === "Success") {
-        setDraft("");
-      } else {
-        setErrorText(Cause.pretty(sent.cause));
-      }
-    } finally {
-      setSending(false);
+    const sent = await sendMessage({
+      environmentId: target.viaEnvironmentId,
+      input: {
+        environmentId: target.environmentId,
+        threadId: target.threadId,
+        message: trimmed,
+        mode: "auto",
+        clientRequestId: makeMobileRequestId(),
+      },
+    });
+    setSending(false);
+    if (sent._tag === "Success") {
+      setDraft("");
+    } else {
+      setErrorText(Cause.pretty(sent.cause));
     }
   };
 
@@ -401,21 +398,18 @@ function LinkedMobileInteractiveComposer(props: {
     if (stopping) return;
     setStopping(true);
     setErrorText(null);
-    try {
-      const result = await interruptThread({
-        environmentId: target.viaEnvironmentId,
-        input: {
-          environmentId: target.environmentId,
-          threadId: target.threadId,
-          stop: true,
-          clientRequestId: makeMobileRequestId(),
-        },
-      });
-      if (result._tag === "Failure") {
-        setErrorText(Cause.pretty(result.cause));
-      }
-    } finally {
-      setStopping(false);
+    const result = await interruptThread({
+      environmentId: target.viaEnvironmentId,
+      input: {
+        environmentId: target.environmentId,
+        threadId: target.threadId,
+        stop: true,
+        clientRequestId: makeMobileRequestId(),
+      },
+    });
+    setStopping(false);
+    if (result._tag === "Failure") {
+      setErrorText(Cause.pretty(result.cause));
     }
   };
 
@@ -437,21 +431,18 @@ function LinkedMobileInteractiveComposer(props: {
           onSubmit={async (answers) => {
             setAnsweringId(question.requestId);
             setErrorText(null);
-            try {
-              const result = await respondQuestion({
-                environmentId: target.viaEnvironmentId,
-                input: {
-                  environmentId: target.environmentId,
-                  threadId: target.threadId,
-                  requestId: question.requestId,
-                  answers,
-                },
-              });
-              if (result._tag === "Failure") {
-                setErrorText(Cause.pretty(result.cause));
-              }
-            } finally {
-              setAnsweringId(null);
+            const result = await respondQuestion({
+              environmentId: target.viaEnvironmentId,
+              input: {
+                environmentId: target.environmentId,
+                threadId: target.threadId,
+                requestId: question.requestId,
+                answers,
+              },
+            });
+            setAnsweringId(null);
+            if (result._tag === "Failure") {
+              setErrorText(Cause.pretty(result.cause));
             }
           }}
         />

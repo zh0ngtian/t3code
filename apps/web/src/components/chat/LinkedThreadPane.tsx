@@ -218,53 +218,47 @@ function LinkedThreadInteractiveComposer(props: {
     const text = draft.trim();
     if (text === "" || sending) return;
     setSending(true);
-    try {
-      const result = await sendMessage({
-        environmentId: surface.viaEnvironmentId,
-        input: {
-          environmentId: surface.environmentId,
-          threadId: surface.threadId,
-          message: text,
-          mode: "auto",
-          clientRequestId: makeComposerRequestId(),
-        },
+    const result = await sendMessage({
+      environmentId: surface.viaEnvironmentId,
+      input: {
+        environmentId: surface.environmentId,
+        threadId: surface.threadId,
+        message: text,
+        mode: "auto",
+        clientRequestId: makeComposerRequestId(),
+      },
+    });
+    setSending(false);
+    if (result._tag === "Success") {
+      setDraft("");
+    } else {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not send to ${{ label: surface.label }}`,
+        description: Cause.pretty(result.cause),
       });
-      if (result._tag === "Success") {
-        setDraft("");
-      } else {
-        toastManager.add({
-          type: "error",
-          title: gt`Could not send to ${{ label: surface.label }}`,
-          description: Cause.pretty(result.cause),
-        });
-      }
-    } finally {
-      setSending(false);
     }
   };
 
   const handleStop = async () => {
     if (stopping) return;
     setStopping(true);
-    try {
-      const result = await interruptThread({
-        environmentId: surface.viaEnvironmentId,
-        input: {
-          environmentId: surface.environmentId,
-          threadId: surface.threadId,
-          stop: true,
-          clientRequestId: makeComposerRequestId(),
-        },
+    const result = await interruptThread({
+      environmentId: surface.viaEnvironmentId,
+      input: {
+        environmentId: surface.environmentId,
+        threadId: surface.threadId,
+        stop: true,
+        clientRequestId: makeComposerRequestId(),
+      },
+    });
+    setStopping(false);
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not stop thread on ${{ label: surface.label }}`,
+        description: Cause.pretty(result.cause),
       });
-      if (result._tag === "Failure") {
-        toastManager.add({
-          type: "error",
-          title: gt`Could not stop thread on ${{ label: surface.label }}`,
-          description: Cause.pretty(result.cause),
-        });
-      }
-    } finally {
-      setStopping(false);
     }
   };
 
@@ -313,25 +307,22 @@ function LinkedThreadInteractiveComposer(props: {
           submitting={answeringId === question.requestId}
           onSubmit={async (answers) => {
             setAnsweringId(question.requestId);
-            try {
-              const result = await respondQuestion({
-                environmentId: surface.viaEnvironmentId,
-                input: {
-                  environmentId: surface.environmentId,
-                  threadId: surface.threadId,
-                  requestId: question.requestId,
-                  answers,
-                },
+            const result = await respondQuestion({
+              environmentId: surface.viaEnvironmentId,
+              input: {
+                environmentId: surface.environmentId,
+                threadId: surface.threadId,
+                requestId: question.requestId,
+                answers,
+              },
+            });
+            setAnsweringId(null);
+            if (result._tag === "Failure") {
+              toastManager.add({
+                type: "error",
+                title: gt`Could not submit answer`,
+                description: Cause.pretty(result.cause),
               });
-              if (result._tag === "Failure") {
-                toastManager.add({
-                  type: "error",
-                  title: gt`Could not submit answer`,
-                  description: Cause.pretty(result.cause),
-                });
-              }
-            } finally {
-              setAnsweringId(null);
             }
           }}
         />

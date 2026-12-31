@@ -14,7 +14,7 @@ import type { SidebarProviderEntry } from "../components/sidebar/SidebarThreadRo
 import { peerLinkEnvironment } from "./peerLinks";
 import { environmentPresentations } from "./presentation";
 
-export const linkedRemoteCatalogsAtom = Atom.make((get): LinkedRemoteCatalogProjection => {
+const linkedRemoteCatalogsAtom = Atom.make((get): LinkedRemoteCatalogProjection => {
   const presentations = get(environmentPresentations.presentationsAtom);
   const connectedIds = new Set<EnvironmentId>();
   const hosts: Array<{ readonly environmentId: EnvironmentId; readonly label: string }> = [];

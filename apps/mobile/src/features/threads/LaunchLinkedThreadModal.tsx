@@ -62,40 +62,35 @@ function LaunchLinkedThreadModalBody(props: {
     const title = trimmed.slice(0, 72) || gt`New thread`;
     setSubmitting(true);
     setErrorText(null);
-    try {
-      const launched = await launch({
-        environmentId: viaEnvironmentId,
-        input: {
-          environmentId: catalog.environmentId,
-          ...(selectedProject === SCRATCH_PROJECT
-            ? { scratch: true }
-            : { projectId: selectedProject as ProjectId }),
-          title,
-          generateTitle: true,
-          ...(trimmed !== "" ? { message: trimmed } : {}),
-          clientRequestId: makeClientRequestId(),
-        },
-      });
-      if (launched._tag === "Failure") {
-        setErrorText(Cause.pretty(launched.cause));
-        return;
-      }
-      props.onClose();
-      navigation.dispatch(
-        StackActions.push(
-          "LinkedThread",
-          linkedThreadRouteParams(
-            { environmentId: catalog.environmentId, threadId: launched.value.threadId },
-            { viaEnvironmentId, label: catalog.label },
-            title,
-          ),
-        ),
-      );
-    } catch (error) {
-      setErrorText(error instanceof Error ? error.message : String(error));
-    } finally {
-      setSubmitting(false);
+    const launched = await launch({
+      environmentId: viaEnvironmentId,
+      input: {
+        environmentId: catalog.environmentId,
+        ...(selectedProject === SCRATCH_PROJECT
+          ? { scratch: true }
+          : { projectId: selectedProject as ProjectId }),
+        title,
+        generateTitle: true,
+        ...(trimmed !== "" ? { message: trimmed } : {}),
+        clientRequestId: makeClientRequestId(),
+      },
+    });
+    setSubmitting(false);
+    if (launched._tag === "Failure") {
+      setErrorText(Cause.pretty(launched.cause));
+      return;
     }
+    props.onClose();
+    navigation.dispatch(
+      StackActions.push(
+        "LinkedThread",
+        linkedThreadRouteParams(
+          { environmentId: catalog.environmentId, threadId: launched.value.threadId },
+          { viaEnvironmentId, label: catalog.label },
+          title,
+        ),
+      ),
+    );
   };
 
   return (

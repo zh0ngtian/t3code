@@ -148,8 +148,10 @@ function LaunchLinkedThreadDialogInner(props: {
           title: gt`Could not start thread on ${{ label: catalog.label }}`,
           description: Cause.pretty(launched.cause),
         });
+        setSubmitting(false);
         return;
       }
+      setSubmitting(false);
       props.onClose();
       void navigate({
         to: "/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId",
@@ -165,7 +167,6 @@ function LaunchLinkedThreadDialogInner(props: {
         title: gt`Could not start thread on ${{ label: catalog.label }}`,
         description: error instanceof Error ? error.message : String(error),
       });
-    } finally {
       setSubmitting(false);
     }
   };
