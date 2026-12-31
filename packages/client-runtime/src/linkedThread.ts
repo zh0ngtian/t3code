@@ -1,11 +1,9 @@
-import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
-  OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import type { PeerLinkClientPairingResult } from "@t3tools/contracts/peerLink";
 import * as Deferred from "effect/Deferred";
@@ -51,70 +49,6 @@ export interface LinkedThreadTarget {
 }
 
 export type LinkedThreadOpen = "direct" | "linked" | "unavailable";
-
-export type LinkedThreadWriteAccess = "writable" | "fenced_existing" | "read_only";
-
-export type LinkedThreadUserInputItem = Extract<
-  OrchestrationV2TurnItem,
-  { readonly type: "user_input_request" }
->;
-
-export interface LinkedThreadPendingQuestion {
-  readonly requestId: RuntimeRequestId;
-  readonly questions: LinkedThreadUserInputItem["questions"];
-}
-
-/**
- * Whether a client can write to a linked environment's thread through the relay:
- * full-access links may write to any thread; read-only links write to none; links in
- * between may write only to threads created through a link (`linkOrigin` present).
- */
-export function linkedThreadWriteAccess(input: {
-  readonly access: AuthMcpClientAccess | null | undefined;
-  readonly projection: OrchestrationV2ThreadProjection | null;
-}): LinkedThreadWriteAccess {
-  if (input.access === undefined || input.access === null || input.access === "read-only") {
-    return "read_only";
-  }
-  if (input.access === "full-access") {
-    return "writable";
-  }
-  return input.projection?.thread.linkOrigin != null ? "writable" : "fenced_existing";
-}
-
-export function linkedThreadPendingQuestions(
-  projection: OrchestrationV2ThreadProjection | null,
-): ReadonlyArray<LinkedThreadPendingQuestion> {
-  if (projection === null) return [];
-  const pendingIds = new Set(
-    projection.runtimeRequests
-      .filter((request) => request.kind === "user_input" && request.status === "pending")
-      .map((request) => request.id),
-  );
-  if (pendingIds.size === 0) return [];
-  const results: Array<LinkedThreadPendingQuestion> = [];
-  const seen = new Set<RuntimeRequestId>();
-  for (const row of projection.visibleTurnItems) {
-    if (
-      row.item.type === "user_input_request" &&
-      pendingIds.has(row.item.requestId) &&
-      !seen.has(row.item.requestId)
-    ) {
-      seen.add(row.item.requestId);
-      results.push({ requestId: row.item.requestId, questions: row.item.questions });
-    }
-  }
-  return results;
-}
-
-export function linkedThreadHasPendingApproval(
-  projection: OrchestrationV2ThreadProjection | null,
-): boolean {
-  if (projection === null) return false;
-  return projection.runtimeRequests.some(
-    (request) => request.kind !== "user_input" && request.status === "pending",
-  );
-}
 
 /**
  * How a client opens a thread on `environmentId` that a thread or link in `viaEnvironmentId`
@@ -621,11 +555,3 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
       );
     }),
   );
-
-export {
-  EMPTY_LINKED_REMOTE_CATALOG_PROJECTION,
-  projectLinkedRemoteCatalogs,
-  type LinkedRemoteCatalogInputEntry,
-  type LinkedRemoteCatalogProjection,
-  type LinkedRemoteEnvironmentInfo,
-} from "./linkedRemoteCatalog.ts";
