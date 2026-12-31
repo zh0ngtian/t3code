@@ -52,6 +52,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -214,7 +215,8 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const mcp = yield* PeerMcpClient.PeerMcpClient;
   const httpClient = yield* HttpClient.HttpClient;
-  const catalogCache = yield* Ref.make<ReadonlyMap<EnvironmentId, CachedCatalog>>(new Map());
+  type Catalogs = { readonly active?: CachedCatalog; readonly archived?: CachedCatalog };
+  const catalogCache = yield* Ref.make<ReadonlyMap<EnvironmentId, Catalogs>>(new Map());
 
   const invalidateCatalog = (environmentId: EnvironmentId) =>
     Ref.update(catalogCache, (cache) => {
@@ -294,14 +296,19 @@ const make = Effect.gen(function* () {
     return collected;
   });
 
-  const fetchThreads = Effect.fn("PeerRemoteBridge.fetchThreads")(function* (link: PeerLink) {
+  const fetchThreads = Effect.fn("PeerRemoteBridge.fetchThreads")(function* (
+    link: PeerLink,
+    archived: boolean,
+  ) {
     const collected: Array<PeerLinkRemoteCatalogResult["threads"][number]> = [];
     let cursor: number | null = null;
     for (let page = 0; page < MAX_CATALOG_PAGES; page++) {
-      const args: Record<string, unknown> =
-        cursor === null
-          ? { allProjects: true, limit: CATALOG_PAGE_LIMIT }
-          : { allProjects: true, limit: CATALOG_PAGE_LIMIT, cursor };
+      const args: Record<string, unknown> = {
+        allProjects: true,
+        limit: CATALOG_PAGE_LIMIT,
+        ...(archived ? { archived: true } : {}),
+        ...(cursor === null ? {} : { cursor }),
+      };
       const response = yield* callPeer(
         link,
         "t3_thread_list",
@@ -318,22 +325,23 @@ const make = Effect.gen(function* () {
           model: thread.model,
           runtimeMode: thread.runtimeMode,
           interactionMode: thread.interactionMode ?? "default",
-          ...(thread.linkedPullRequest === undefined
-            ? {}
-            : { linkedPullRequest: thread.linkedPullRequest }),
-          ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
-          ...(thread.pullRequestCount === undefined
-            ? {}
-            : { pullRequestCount: thread.pullRequestCount }),
-          ...(thread.openPullRequestCount === undefined
-            ? {}
-            : { openPullRequestCount: thread.openPullRequestCount }),
+          ...Struct.pick(thread, [
+            "linkedPullRequest",
+            "pullRequests",
+            "pullRequestCount",
+            "openPullRequestCount",
+            "pinned",
+            "waitingForInput",
+            "archivedAt",
+            "latestRunId",
+            "readOnly",
+            "blockedOnThreadWait",
+            "relationshipToParent",
+            "settledAt",
+            "snoozedUntil",
+          ]),
           settled: thread.settled ?? false,
           snoozed: thread.snoozed ?? false,
-          ...(thread.pinned === undefined ? {} : { pinned: thread.pinned }),
-          ...(thread.waitingForInput === undefined
-            ? {}
-            : { waitingForInput: thread.waitingForInput }),
           parentThreadId: thread.parentThreadId ?? null,
           itemCount: thread.itemCount,
           createdAt: thread.createdAt,
@@ -377,8 +385,9 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     const link = yield* requireLink(input.environmentId);
     const nowMs = yield* Clock.currentTimeMillis;
+    const view = input.archived === true ? "archived" : "active";
     if (input.refresh !== true) {
-      const cached = (yield* Ref.get(catalogCache)).get(input.environmentId);
+      const cached = (yield* Ref.get(catalogCache)).get(input.environmentId)?.[view];
       if (
         cached !== undefined &&
         cached.result.access === link.access &&
@@ -388,7 +397,12 @@ const make = Effect.gen(function* () {
       }
     }
     const [projects, threads, providers, machineKind] = yield* Effect.all(
-      [fetchAllProjects(link), fetchThreads(link), fetchCapabilities(link), fetchMachineKind(link)],
+      [
+        fetchAllProjects(link),
+        fetchThreads(link, view === "archived"),
+        fetchCapabilities(link),
+        fetchMachineKind(link),
+      ],
       { concurrency: 4 },
     );
     const fetchedAt = yield* DateTime.now;
@@ -398,6 +412,7 @@ const make = Effect.gen(function* () {
       machineKind,
       access: link.access,
       canWriteAllThreads: link.access === "full-access",
+      supportsArchivedThreads: true,
       projects,
       threads,
       providers,
@@ -405,7 +420,10 @@ const make = Effect.gen(function* () {
     };
     yield* Ref.update(catalogCache, (cache) => {
       const next = new Map(cache);
-      next.set(input.environmentId, { fetchedAtMs: nowMs, result });
+      next.set(input.environmentId, {
+        ...cache.get(input.environmentId),
+        [view]: { fetchedAtMs: nowMs, result },
+      });
       return next;
     });
     return result;

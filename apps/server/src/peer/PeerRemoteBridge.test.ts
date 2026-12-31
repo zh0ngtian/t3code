@@ -10,19 +10,27 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import type { PeerLink } from "@t3tools/contracts/peerLink";
+import {
+  type PeerLink,
+  PeerLinkRemoteCatalogInput,
+  PeerLinkRemoteCatalogResult,
+} from "@t3tools/contracts/peerLink";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as PeerRemoteBridge from "./PeerRemoteBridge.ts";
+
+const decodeCatalogInput = Schema.decodeEffect(PeerLinkRemoteCatalogInput);
+const encodeCatalogResult = Schema.encodeEffect(PeerLinkRemoteCatalogResult);
 
 const PEER_ENV = EnvironmentId.make("env-remote-box");
 const PROJECT_ID = ProjectId.make("proj-1");
@@ -133,12 +141,14 @@ const defaultCatalogHandler = (call: RecordedCall) => {
     });
   }
   if (call.tool === "t3_thread_list") {
+    const archived = call.arguments.archived === true;
+    const firstPage = archived && call.arguments.cursor === undefined;
     return Effect.succeed({
       projectId: null,
       currentThreadId: null,
       threads: [
         {
-          threadId: THREAD_ID,
+          threadId: firstPage ? ThreadId.make("archived-1") : THREAD_ID,
           projectId: PROJECT_ID,
           title: "Investigate prod latency",
           createdBy: "user",
@@ -155,16 +165,22 @@ const defaultCatalogHandler = (call: RecordedCall) => {
           snoozed: false,
           snoozedUntil: null,
           waitingForInput: false,
-          parentThreadId: null,
-          relationshipToParent: null,
-          readOnly: false,
+          ...(archived
+            ? {
+                archivedAt: NOW_ISO,
+                readOnly: true,
+                blockedOnThreadWait: false,
+                relationshipToParent: "subagent",
+                parentThreadId: ThreadId.make("parent"),
+              }
+            : { parentThreadId: null, relationshipToParent: null }),
           itemCount: NonNegativeInt.make(4),
           createdAt: NOW_ISO,
           updatedAt: NOW_ISO,
         },
       ],
-      nextCursor: null,
-      total: NonNegativeInt.make(1),
+      nextCursor: firstPage ? 1 : null,
+      total: NonNegativeInt.make(archived ? 2 : 1),
     });
   }
   if (call.tool === "orchestrator_capabilities") {
@@ -305,6 +321,48 @@ describe("PeerRemoteBridge", () => {
 
         yield* bridge.listCatalog({ environmentId: PEER_ENV });
         expect(calls.length).toBe(13);
+      }).pipe(Effect.provide(bridgeLayer));
+    }),
+  );
+
+  it.effect("keeps archived pages separate and invalidates both catalogs after a write", () =>
+    Effect.gen(function* () {
+      const { calls, bridgeLayer } = makeTestLayer({
+        link: makeLink("full-access"),
+        onCall: defaultCatalogHandler,
+      });
+      yield* Effect.gen(function* () {
+        const bridge = yield* PeerRemoteBridge.PeerRemoteBridge;
+        const active = { environmentId: PEER_ENV };
+        const archive = yield* decodeCatalogInput({
+          ...active,
+          archived: true,
+        });
+        const first = yield* bridge.listCatalog(active);
+        const archived = yield* bridge.listCatalog(archive);
+        const wire = yield* encodeCatalogResult(archived);
+        expect(wire.threads).toHaveLength(2);
+        expect(wire.supportsArchivedThreads).toBe(true);
+        expect(wire.threads[1]).toMatchObject({
+          archivedAt: NOW_ISO,
+          snoozedUntil: null,
+          settledAt: null,
+          relationshipToParent: "subagent",
+          latestRunId: RUN_ID,
+          readOnly: true,
+          blockedOnThreadWait: false,
+        });
+        expect(first.threads[0]).not.toHaveProperty("archivedAt");
+        expect(first.threads[0]).not.toHaveProperty("readOnly");
+        expect(yield* bridge.listCatalog({ ...active, archived: false })).toBe(first);
+        expect(yield* bridge.listCatalog(archive)).toBe(archived);
+        const listCalls = () => calls.filter((c) => c.tool === "t3_thread_list");
+        expect(listCalls().map((c) => c.arguments.archived)).toEqual([undefined, true, true]);
+        expect(listCalls()[2]?.arguments.cursor).toBe(1);
+        yield* bridge.sendMessage({ ...active, threadId: THREAD_ID, message: "hello" });
+        yield* bridge.listCatalog(active);
+        yield* bridge.listCatalog(archive);
+        expect(listCalls()).toHaveLength(6);
       }).pipe(Effect.provide(bridgeLayer));
     }),
   );

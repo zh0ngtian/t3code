@@ -20,6 +20,7 @@ import {
   OrchestratorMcpClientRequestId,
   OrchestratorMcpModelSelection,
   OrchestratorMcpProviderCapability,
+  OrchestratorMcpThreadListRow,
   OrchestratorMcpThreadPullRequest,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadStatus,
@@ -367,6 +368,13 @@ export const PeerLinkRemoteThread = Schema.Struct({
   pullRequests: Schema.optional(Schema.Array(OrchestratorMcpThreadPullRequest)),
   pullRequestCount: Schema.optional(NonNegativeInt),
   openPullRequestCount: Schema.optional(NonNegativeInt),
+  archivedAt: OrchestratorMcpThreadListRow.fields.archivedAt,
+  latestRunId: OrchestratorMcpThreadListRow.fields.latestRunId,
+  readOnly: OrchestratorMcpThreadListRow.fields.readOnly,
+  blockedOnThreadWait: OrchestratorMcpThreadListRow.fields.blockedOnThreadWait,
+  relationshipToParent: OrchestratorMcpThreadListRow.fields.relationshipToParent,
+  settledAt: Schema.optional(OrchestratorMcpThreadListRow.fields.settledAt),
+  snoozedUntil: Schema.optional(OrchestratorMcpThreadListRow.fields.snoozedUntil),
   settled: Schema.Boolean,
   snoozed: Schema.Boolean,
   pinned: Schema.optional(Schema.Boolean),
@@ -380,6 +388,7 @@ export type PeerLinkRemoteThread = typeof PeerLinkRemoteThread.Type;
 
 export const PeerLinkRemoteCatalogInput = Schema.Struct({
   environmentId: EnvironmentId,
+  archived: Schema.optionalKey(Schema.Boolean),
   refresh: Schema.optionalKey(Schema.Boolean),
 });
 export type PeerLinkRemoteCatalogInput = typeof PeerLinkRemoteCatalogInput.Type;
@@ -390,6 +399,7 @@ export const PeerLinkRemoteCatalogResult = Schema.Struct({
   machineKind: Schema.optionalKey(EnvironmentMachineKind),
   access: AuthMcpClientAccess,
   canWriteAllThreads: Schema.Boolean,
+  supportsArchivedThreads: Schema.optionalKey(Schema.Literal(true)),
   projects: Schema.Array(PeerLinkRemoteProject),
   threads: Schema.Array(PeerLinkRemoteThread),
   providers: Schema.Array(OrchestratorMcpProviderCapability),
