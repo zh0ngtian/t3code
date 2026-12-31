@@ -16,18 +16,9 @@ import * as DateTime from "effect/DateTime";
 
 import type {
   PeerLinkRemoteCatalogResult,
-  PeerLinkRemoteManageThreadAction,
   PeerLinkRemoteProject,
   PeerLinkRemoteThread,
-  PeerLinkRemoteUploadAttachment,
-} from "./rpc/peerBridgeRpc.ts";
-export type {
-  PeerLinkRemoteCatalogResult,
-  PeerLinkRemoteManageThreadAction,
-  PeerLinkRemoteProject,
-  PeerLinkRemoteThread,
-  PeerLinkRemoteUploadAttachment,
-};
+} from "@t3tools/contracts/peerLink";
 
 import {
   type EnvironmentProject,

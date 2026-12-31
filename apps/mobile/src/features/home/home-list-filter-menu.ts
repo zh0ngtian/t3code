@@ -45,12 +45,6 @@ export interface HomeListFilterMenuProject {
   readonly label: string;
 }
 
-export interface HomeListFilterMenuLinkedAction {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly onPress: () => void;
-}
-
 export function buildHomeListFilterMenuItems(
   props: {
     readonly environments: ReadonlyArray<HomeListFilterMenuEnvironment>;
@@ -60,8 +54,6 @@ export function buildHomeListFilterMenuItems(
     readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
     readonly onProjectChange: (projectKey: string | null) => void;
     readonly onSelectThreads?: () => void;
-    readonly onRefreshLinkedEnvironments?: () => void;
-    readonly linkedNewThreadActions?: ReadonlyArray<HomeListFilterMenuLinkedAction>;
   },
   resolve: MessageResolver = mSource,
 ): AppBarMenuItem[] {
@@ -115,28 +107,6 @@ export function buildHomeListFilterMenuItems(
           onPress: () => props.onProjectChange(project.key),
         })),
       ],
-    });
-  }
-
-  if (props.linkedNewThreadActions && props.linkedNewThreadActions.length > 0) {
-    items.push({
-      id: "linked-new-thread",
-      title: resolve(msg("New remote thread")),
-      items: props.linkedNewThreadActions.map((action) => ({
-        id: `linked-new:${action.environmentId}`,
-        title: action.label,
-        icon: "plus",
-        onPress: action.onPress,
-      })),
-    });
-  }
-
-  if (props.onRefreshLinkedEnvironments) {
-    items.push({
-      id: "refresh-linked-environments",
-      title: resolve(msg("Refresh")),
-      icon: "arrow.clockwise",
-      onPress: props.onRefreshLinkedEnvironments,
     });
   }
 

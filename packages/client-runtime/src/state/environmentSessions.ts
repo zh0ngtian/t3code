@@ -4,6 +4,7 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { clientRpcRequiredScopes } from "@t3tools/contracts/clientRpcPermissions";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -25,7 +26,6 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
 import { scopeRequiredError } from "../rpc/client.ts";
-import { resolveClientRpcRequiredScopes } from "../rpc/peerBridgeRpc.ts";
 import type { RemoteEnvironmentRequestError } from "../rpc/http.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
@@ -418,7 +418,7 @@ const make = Effect.gen(function* () {
     method: string,
     input?: unknown,
   ) {
-    const scopes = resolveClientRpcRequiredScopes(method, input);
+    const scopes = clientRpcRequiredScopes(method, input);
     if (scopes.length === 0) return;
     const state = yield* sessionState(environmentId).pipe(
       Effect.timeoutOption(AUTHORIZE_TIMEOUT),

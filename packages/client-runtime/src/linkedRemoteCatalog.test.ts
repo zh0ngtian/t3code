@@ -1,4 +1,3 @@
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
   EnvironmentId,
   IsoDateTime,
@@ -12,17 +11,8 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "@effect/vitest";
 
-import {
-  type PeerLinkRemoteCatalogResult,
-  projectLinkedRemoteCatalogs,
-} from "./linkedRemoteCatalog.ts";
-import { WsRpcClientGroup } from "./rpc/clientGroup.ts";
-import {
-  PEER_BRIDGE_GUARDED_RPC_SCOPES,
-  PEER_BRIDGE_RPC_METHOD_LIST,
-  PEER_BRIDGE_WS_METHODS,
-  resolveClientRpcRequiredScopes,
-} from "./rpc/peerBridgeRpc.ts";
+import { projectLinkedRemoteCatalogs } from "./linkedRemoteCatalog.ts";
+import type { PeerLinkRemoteCatalogResult } from "@t3tools/contracts/peerLink";
 
 const VIA_ENV = EnvironmentId.make("env-termux");
 const REMOTE_ENV = EnvironmentId.make("env-devbox");
@@ -170,17 +160,5 @@ describe("projectLinkedRemoteCatalogs", () => {
     const providers = projected.providersByEnvironmentId.get(REMOTE_ENV);
     expect(providers).toHaveLength(1);
     expect(providers?.[0]?.driver).toBe("antigravity");
-  });
-
-  it("registers all bridged RPCs and write permission scopes in client-runtime", () => {
-    for (const method of PEER_BRIDGE_RPC_METHOD_LIST) {
-      expect(WsRpcClientGroup.requests.has(method)).toBe(true);
-    }
-    expect(
-      resolveClientRpcRequiredScopes(PEER_BRIDGE_WS_METHODS.peerLinksRemoteCatalog, {}),
-    ).toEqual([]);
-    for (const method of Object.keys(PEER_BRIDGE_GUARDED_RPC_SCOPES)) {
-      expect(resolveClientRpcRequiredScopes(method, {})).toEqual([AuthOrchestrationOperateScope]);
-    }
   });
 });

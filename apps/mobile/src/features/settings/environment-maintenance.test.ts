@@ -86,25 +86,4 @@ describe("environment release checks", () => {
     );
     expect(await findEnvironmentUpdate("1.0.0-preview.20260925.1", signal)).toBeNull();
   });
-
-  it("checks zh0ngtian/t3code releases for custom -u4 server versions", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) =>
-        url === "https://api.github.com/repos/zh0ngtian/t3code/releases?per_page=100&page=1"
-          ? new Response(
-              JSON.stringify([
-                { tag_name: "u4-v2.6.2.9" },
-                { tag_name: "v0.1.18" },
-                { tag_name: "v0.1.16-u4.2" },
-                { tag_name: "v0.1.16-u4.4", draft: true },
-                { tag_name: "v0.1.16-u4.3" },
-              ]),
-            )
-          : new Response(null, { status: 403 }),
-      ),
-    );
-    expect(await findEnvironmentUpdate("0.1.16-u4.2", signal)).toBe("0.1.16-u4.3");
-    expect(await findEnvironmentUpdate("0.1.16-u4.3", signal)).toBeNull();
-  });
 });

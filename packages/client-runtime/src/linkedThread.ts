@@ -628,9 +628,4 @@ export {
   type LinkedRemoteCatalogInputEntry,
   type LinkedRemoteCatalogProjection,
   type LinkedRemoteEnvironmentInfo,
-  type PeerLinkRemoteCatalogResult,
-  type PeerLinkRemoteManageThreadAction,
-  type PeerLinkRemoteProject,
-  type PeerLinkRemoteThread,
-  type PeerLinkRemoteUploadAttachment,
 } from "./linkedRemoteCatalog.ts";

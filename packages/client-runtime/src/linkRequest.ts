@@ -52,15 +52,11 @@ export function linkedEnvironmentsUnavailable(
     : resolve(msg("Linked environments are not available on this environment."));
 }
 
-type RemoteBridgeCapabilities = { readonly linkRemoteBridge?: boolean };
-
 /** Whether an environment bridges linked environment catalogs and remote writes over its peer links. */
 export const offersLinkedEnvironmentRemoteBridge = (
   config: Pick<ServerConfig, "environment" | "managedPolicy"> | null | undefined,
 ): boolean =>
-  offersLinkedEnvironments(config) &&
-  (config?.environment.capabilities as RemoteBridgeCapabilities | undefined)?.linkRemoteBridge ===
-    true;
+  offersLinkedEnvironments(config) && config?.environment.capabilities.linkRemoteBridge === true;
 
 /**
  * The machines an environment's agents can work on, by name: its unexpired links (the server

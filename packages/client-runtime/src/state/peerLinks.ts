@@ -28,7 +28,6 @@ import {
   type LinkedThreadView,
 } from "../linkedThread.ts";
 import { request, subscribe } from "../rpc/client.ts";
-import { PEER_BRIDGE_WS_METHODS } from "../rpc/peerBridgeRpc.ts";
 import { type EnvironmentCatalogState, environmentTurnedOff } from "./connections.ts";
 import { type EnvironmentThreadShell, threadRuntimeIsActive } from "./models.ts";
 import {
@@ -71,7 +70,7 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
     });
   const remoteCatalog = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:peer-links:remote-catalog",
-    tag: PEER_BRIDGE_WS_METHODS.peerLinksRemoteCatalog,
+    tag: WS_METHODS.peerLinksRemoteCatalog,
     staleTimeMs: 15_000,
   });
   const refreshRemoteCatalog = (
@@ -185,55 +184,31 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
     refreshRemoteCatalog,
     remoteLaunchThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:peer-links:remote-launch-thread",
-      tag: PEER_BRIDGE_WS_METHODS.peerLinksRemoteLaunchThread,
+      tag: WS_METHODS.peerLinksRemoteLaunchThread,
       onSuccess: ({ environmentId, input }, registry) =>
         refreshRemoteCatalog(registry, environmentId, input.environmentId),
     }),
     remoteSendMessage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:peer-links:remote-send-message",
-      tag: PEER_BRIDGE_WS_METHODS.peerLinksRemoteSendMessage,
+      tag: WS_METHODS.peerLinksRemoteSendMessage,
       onSuccess: ({ environmentId, input }, registry) =>
         refreshRemoteCatalog(registry, environmentId, input.environmentId),
     }),
     remoteInterruptThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:peer-links:remote-interrupt-thread",
-      tag: PEER_BRIDGE_WS_METHODS.peerLinksRemoteInterruptThread,
+      tag: WS_METHODS.peerLinksRemoteInterruptThread,
       onSuccess: ({ environmentId, input }, registry) =>
         refreshRemoteCatalog(registry, environmentId, input.environmentId),
     }),
     remoteRespondQuestion: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:peer-links:remote-respond-question",
-      tag: PEER_BRIDGE_WS_METHODS.peerLinksRemoteRespondQuestion,
+      tag: WS_METHODS.peerLinksRemoteRespondQuestion,
       onSuccess: ({ environmentId, input }, registry) =>
         refreshRemoteCatalog(registry, environmentId, input.environmentId),
     }),
     remoteConfigureThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:peer-links:remote-configure-thread",
-      tag: PEER_BRIDGE_WS_METHODS.peerLinksRemoteConfigureThread,
-      onSuccess: ({ environmentId, input }, registry) =>
-        refreshRemoteCatalog(registry, environmentId, input.environmentId),
-    }),
-    remoteManageThread: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:peer-links:remote-manage-thread",
-      tag: PEER_BRIDGE_WS_METHODS.peerLinksRemoteManageThread,
-      onSuccess: ({ environmentId, input }, registry) =>
-        refreshRemoteCatalog(registry, environmentId, input.environmentId),
-    }),
-    remoteManageQueue: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:peer-links:remote-manage-queue",
-      tag: PEER_BRIDGE_WS_METHODS.peerLinksRemoteManageQueue,
-      onSuccess: ({ environmentId, input }, registry) =>
-        refreshRemoteCatalog(registry, environmentId, input.environmentId),
-    }),
-    remoteForkThread: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:peer-links:remote-fork-thread",
-      tag: PEER_BRIDGE_WS_METHODS.peerLinksRemoteForkThread,
-      onSuccess: ({ environmentId, input }, registry) =>
-        refreshRemoteCatalog(registry, environmentId, input.environmentId),
-    }),
-    remoteSendAttachments: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:peer-links:remote-send-attachments",
-      tag: PEER_BRIDGE_WS_METHODS.peerLinksRemoteSendAttachments,
+      tag: WS_METHODS.peerLinksRemoteConfigureThread,
       onSuccess: ({ environmentId, input }, registry) =>
         refreshRemoteCatalog(registry, environmentId, input.environmentId),
     }),

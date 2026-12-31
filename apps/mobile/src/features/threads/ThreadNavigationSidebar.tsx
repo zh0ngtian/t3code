@@ -33,8 +33,8 @@ import type { OpenThread } from "../home/HostPressurePill";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { use, useContext, useMemo, useRef, useState } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { use, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -120,16 +120,6 @@ import {
 } from "./thread-list-shelf-anchor";
 import { useThreadListScrollAnchor } from "./thread-list-scroll-anchor";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import {
-  LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS,
-  LINKED_REMOTE_WRITABLE_ROW_PERMISSIONS,
-  refreshLinkedRemoteCatalogs,
-  useLinkedRemoteCatalogs,
-  useLinkedRemoteThreadActions,
-} from "../../state/linkedRemoteCatalogs";
-import { LaunchLinkedThreadModal, type LaunchLinkedThreadTarget } from "./LaunchLinkedThreadModal";
-import { linkedThreadRouteParams } from "./linkedThreadRoute";
-import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { RecentSearchList } from "../home/RecentSearchList";
 import { useRememberThreadSearch } from "../home/useThreadSearchHistory";
@@ -194,94 +184,36 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const { fabSize } = useAndroidControlSizing();
   const workspace = useWorkspaceTabControls();
   const listRef = useRef<LegendListRef>(null);
-  const registry = useContext(RegistryContext);
-  const localProjects = useProjects();
-  const linkedRemote = useLinkedRemoteCatalogs();
-  const [launchLinkedTarget, setLaunchLinkedTarget] = useState<LaunchLinkedThreadTarget | null>(
-    null,
-  );
-  const projects = useMemo(
-    () =>
-      linkedRemote.projects.length === 0
-        ? localProjects
-        : [...localProjects, ...linkedRemote.projects],
-    [localProjects, linkedRemote.projects],
-  );
+  const projects = useProjects();
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
   const searching = props.searchQuery.trim().length > 0;
   // The workspace keeps a hidden sidebar mounted. Search results read live rows, so the held
   // list is off screen and catches up meanwhile.
   useThreadListOnScreen(tabActive && props.visible && !searching);
-  const localThreads = useAtomValueWhileVisible(
+  const threads = useAtomValueWhileVisible(
     searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
     tabActive,
   );
-  const threads = useMemo(
-    () =>
-      linkedRemote.threads.length === 0 ? localThreads : [...localThreads, ...linkedRemote.threads],
-    [localThreads, linkedRemote.threads],
-  );
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
-  const savedEnvironmentLabelsById = useSavedEnvironmentLabels();
-  const environmentLabelsById = useMemo(() => {
-    if (linkedRemote.environmentLabelsById.size === 0) return savedEnvironmentLabelsById;
-    const merged = new Map(savedEnvironmentLabelsById);
-    for (const [id, label] of linkedRemote.environmentLabelsById) {
-      if (!merged.has(id)) merged.set(id, label);
-    }
-    return merged;
-  }, [savedEnvironmentLabelsById, linkedRemote.environmentLabelsById]);
+  const environmentLabelsById = useSavedEnvironmentLabels();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const sidebarScrollGesture = useNativeGesture();
   const threadListActions = useThreadListActions();
-  const linkedRemoteActions = useLinkedRemoteThreadActions(linkedRemote.viaByEnvironmentId);
   const {
-    archiveThread: localArchiveThread,
-    confirmDeleteThread: localConfirmDeleteThread,
-    settleThread: localSettleThread,
-    snoozeThread: localSnoozeThread,
-    unsnoozeThread: localUnsnoozeThread,
-    unsettleThread: localUnsettleThread,
-    pinThread: localPinThread,
-    unpinThread: localUnpinThread,
+    archiveThread,
+    confirmDeleteThread,
+    settleThread,
+    snoozeThread,
+    unsnoozeThread,
+    unsettleThread,
+    pinThread,
+    unpinThread,
     setThreadAutoSettle,
     moveThread,
-    renameThread: localRenameThread,
-    regenerateThreadTitle: localRegenerateThreadTitle,
+    renameThread,
+    regenerateThreadTitle,
   } = threadListActions;
-  const isLinkedThread = (thread: EnvironmentThreadShell) =>
-    linkedRemote.viaByEnvironmentId.has(thread.environmentId);
-  const archiveThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread) ? linkedRemoteActions.archiveThread(thread) : localArchiveThread(thread);
-  const confirmDeleteThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread)
-      ? linkedRemoteActions.archiveThread(thread)
-      : localConfirmDeleteThread(thread);
-  const settleThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread) ? linkedRemoteActions.settleThread(thread) : localSettleThread(thread);
-  const unsettleThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread)
-      ? linkedRemoteActions.unsettleThread(thread)
-      : localUnsettleThread(thread);
-  const snoozeThread = (thread: EnvironmentThreadShell, snoozedUntil: string) =>
-    isLinkedThread(thread)
-      ? linkedRemoteActions.snoozeThread(thread, snoozedUntil)
-      : localSnoozeThread(thread, snoozedUntil);
-  const unsnoozeThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread)
-      ? linkedRemoteActions.unsnoozeThread(thread)
-      : localUnsnoozeThread(thread);
-  const pinThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread) ? linkedRemoteActions.pinThread(thread) : localPinThread(thread);
-  const unpinThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread) ? linkedRemoteActions.unpinThread(thread) : localUnpinThread(thread);
-  const renameThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread) ? linkedRemoteActions.renameThread(thread) : localRenameThread(thread);
-  const regenerateThreadTitle = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread)
-      ? linkedRemoteActions.regenerateThreadTitle(thread)
-      : localRegenerateThreadTitle(thread);
   const [selection, setSelection] = useState<ThreadSelectionState>(IDLE_THREAD_SELECTION);
   const pendingTasks = usePendingNewTasks();
   const launchingThreads = useLaunchingThreads(threads);
@@ -292,21 +224,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     selectDetail({ name: "Thread", params }),
   );
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
-  const localEnvironments = homeListFilterEnvironments(
+  const environments = homeListFilterEnvironments(
     workspaceEnvironments,
     listEnvironments.machineByEnvironmentId,
   );
-  const environments = useMemo(() => {
-    if (linkedRemote.environments.length === 0) return localEnvironments;
-    const remoteItems = linkedRemote.environments.map((remote) => ({
-      environmentId: remote.environmentId,
-      label: remote.label,
-      icon: ENVIRONMENT_MACHINE_SYMBOLS[remote.machineKind],
-      connectionState: "connected" as const,
-      isPinned: false,
-    }));
-    return [...localEnvironments, ...remoteItems];
-  }, [localEnvironments, linkedRemote.environments]);
   const availableEnvironmentIds = new Set(
     environments.map((environment) => environment.environmentId),
   );
@@ -432,63 +353,17 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   });
   const now = useThreadListNow(threads);
   const {
-    providersByEnvironmentId: localProvidersByEnvironmentId,
-    machineByEnvironmentId: localMachineByEnvironmentId,
-    settlementEnvironmentIds: localSettlementEnvironmentIds,
-    snoozeEnvironmentIds: localSnoozeEnvironmentIds,
-    snoozePresetsByEnvironmentId: localSnoozePresetsByEnvironmentId,
-    pinningEnvironmentIds: localPinningEnvironmentIds,
+    providersByEnvironmentId,
+    machineByEnvironmentId,
+    settlementEnvironmentIds,
+    snoozeEnvironmentIds,
+    snoozePresetsByEnvironmentId,
+    pinningEnvironmentIds,
     autoSettleOptOutEnvironmentIds,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
-    titleRegenerationEnvironmentIds: localTitleRegenerationEnvironmentIds,
+    titleRegenerationEnvironmentIds,
   } = listEnvironments;
-  const machineByEnvironmentId = useMemo(() => {
-    if (linkedRemote.machineByEnvironmentId.size === 0) return localMachineByEnvironmentId;
-    const merged = new Map(localMachineByEnvironmentId);
-    for (const [id, kind] of linkedRemote.machineByEnvironmentId) {
-      if (!merged.has(id)) merged.set(id, kind);
-    }
-    return merged;
-  }, [localMachineByEnvironmentId, linkedRemote.machineByEnvironmentId]);
-  const linkedWritableEnvironments = useMemo(
-    () => linkedRemote.environments.filter((info) => info.access !== "read-only"),
-    [linkedRemote.environments],
-  );
-  const settlementEnvironmentIds = useMemo(() => {
-    if (linkedWritableEnvironments.length === 0) return localSettlementEnvironmentIds;
-    const merged = new Set(localSettlementEnvironmentIds);
-    for (const info of linkedWritableEnvironments) merged.add(info.environmentId);
-    return merged;
-  }, [localSettlementEnvironmentIds, linkedWritableEnvironments]);
-  const snoozeEnvironmentIds = useMemo(() => {
-    if (linkedWritableEnvironments.length === 0) return localSnoozeEnvironmentIds;
-    const merged = new Set(localSnoozeEnvironmentIds);
-    for (const info of linkedWritableEnvironments) merged.add(info.environmentId);
-    return merged;
-  }, [localSnoozeEnvironmentIds, linkedWritableEnvironments]);
-  const pinningEnvironmentIds = useMemo(() => {
-    if (linkedWritableEnvironments.length === 0) return localPinningEnvironmentIds;
-    const merged = new Set(localPinningEnvironmentIds);
-    for (const info of linkedWritableEnvironments) merged.add(info.environmentId);
-    return merged;
-  }, [localPinningEnvironmentIds, linkedWritableEnvironments]);
-  const titleRegenerationEnvironmentIds = useMemo(() => {
-    if (linkedWritableEnvironments.length === 0) return localTitleRegenerationEnvironmentIds;
-    const merged = new Set(localTitleRegenerationEnvironmentIds);
-    for (const info of linkedWritableEnvironments) merged.add(info.environmentId);
-    return merged;
-  }, [localTitleRegenerationEnvironmentIds, linkedWritableEnvironments]);
-  const snoozePresetsByEnvironmentId = useMemo(() => {
-    if (linkedWritableEnvironments.length === 0) return localSnoozePresetsByEnvironmentId;
-    const merged = new Map(localSnoozePresetsByEnvironmentId);
-    for (const info of linkedWritableEnvironments) {
-      if (merged.has(info.environmentId)) continue;
-      const hostPresets = localSnoozePresetsByEnvironmentId.get(info.viaEnvironmentId);
-      if (hostPresets) merged.set(info.environmentId, hostPresets);
-    }
-    return merged;
-  }, [localSnoozePresetsByEnvironmentId, linkedWritableEnvironments]);
   const rowPermissionsByEnvironmentId = useAtomValue(threadRowPermissionsAtom);
   const [readGroupDestinations] = useState(createThreadGroupDestinationsCache);
   const groupDestinationsOf = readGroupDestinations({
@@ -514,14 +389,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     minute: snoozePresetMinute,
     presetsByEnvironment: resolvedSnoozePresets,
   } = useThreadListSnoozePresets(snoozePresetsByEnvironmentId, now);
-  const providersByEnvironmentId = useMemo(() => {
-    if (linkedRemote.providersByEnvironmentId.size === 0) return localProvidersByEnvironmentId;
-    const merged = new Map(localProvidersByEnvironmentId);
-    for (const [id, providers] of linkedRemote.providersByEnvironmentId) {
-      if (!merged.has(id)) merged.set(id, providers);
-    }
-    return merged;
-  }, [localProvidersByEnvironmentId, linkedRemote.providersByEnvironmentId]);
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
   const {
@@ -637,20 +504,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // A row listed for a message match opens the thread at that message, by
   // tap or by shortcut.
   const handleSelectThread = (thread: EnvironmentThreadShell) => {
-    const linked = linkedRemote.viaByEnvironmentId.get(thread.environmentId);
-    if (linked) {
-      rememberSearch(searchQuery);
-      selectDetail({
-        name: "LinkedThread",
-        params: linkedThreadRouteParams(
-          { environmentId: thread.environmentId, threadId: thread.id },
-          { viaEnvironmentId: linked.viaEnvironmentId, label: linked.label },
-          thread.title || null,
-        ),
-      });
-      openSwipeableRef.current?.close();
-      return;
-    }
     const key = threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id });
     const messageId = contentOnlyThreadKeys.has(key)
       ? threadSearchMatchByKey.get(key)?.messageId
@@ -788,13 +641,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           ? threadSearchMatchByKey.get(searchMatchKey)
           : undefined;
         const scopeKey = scopedProjectKey(thread.environmentId, thread.projectId);
-        const linkedRemoteInfo = linkedRemote.viaByEnvironmentId.get(thread.environmentId);
-        const rowPermissions = linkedRemoteInfo
-          ? linkedRemoteInfo.access === "read-only"
-            ? LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS
-            : LINKED_REMOTE_WRITABLE_ROW_PERMISSIONS
-          : (rowPermissionsByEnvironmentId.get(thread.environmentId) ??
-            DEFAULT_THREAD_ROW_PERMISSIONS);
+        const rowPermissions =
+          rowPermissionsByEnvironmentId.get(thread.environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS;
         return (
           <ThreadListRow
             threadSwipes={threadSwipes}
@@ -907,14 +755,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               scope,
               (id) => rowPermissionsByEnvironmentId.get(id)?.canOperateThread ?? false,
             ),
-          onNewThreadInProject: (project) => {
-            const linked = linkedRemote.viaByEnvironmentId.get(project.environmentId);
-            if (linked) {
-              setLaunchLinkedTarget({ remote: linked, initialProjectId: project.id });
-              return;
-            }
-            onNewThreadInProject(project);
-          },
+          onNewThreadInProject,
           onToggle: toggleProjectFolder,
           onToggleShowAll: toggleProjectFolderShowAll,
           pane: "sidebar",
@@ -986,18 +827,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onProjectChange: setSelectedProjectKey,
             ...(visibleThreads.length > 0 && !selectionMode
               ? { onSelectThreads: () => startSelection() }
-              : {}),
-            ...(linkedRemote.environments.length > 0
-              ? {
-                  onRefreshLinkedEnvironments: () => refreshLinkedRemoteCatalogs(registry),
-                  linkedNewThreadActions: linkedRemote.environments
-                    .filter((remote) => remote.access !== "read-only")
-                    .map((remote) => ({
-                      environmentId: remote.environmentId,
-                      label: remote.label,
-                      onPress: () => setLaunchLinkedTarget({ remote }),
-                    })),
-                }
               : {}),
           },
           messages,
@@ -1117,10 +946,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onClearanceChange={setNoticeClearance}
             selectionBar={selectionBar}
           />
-          <LaunchLinkedThreadModal
-            target={launchLinkedTarget}
-            onClose={() => setLaunchLinkedTarget(null)}
-          />
         </View>
       </>
     );
@@ -1188,10 +1013,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         onOpenThread={props.onOpenThread}
         onClearanceChange={setNoticeClearance}
         selectionBar={selectionBar}
-      />
-      <LaunchLinkedThreadModal
-        target={launchLinkedTarget}
-        onClose={() => setLaunchLinkedTarget(null)}
       />
     </View>
   );

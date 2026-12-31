@@ -1,7 +1,7 @@
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
 import { isU4Build, mobileAppName } from "../../lib/mobileBranding";
-import { use, useContext, useEffect } from "react";
+import { use, useEffect } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
 import { useMemo, useState } from "react";
@@ -20,11 +20,6 @@ import { useRememberThreadSearch } from "./useThreadSearchHistory";
 
 import { useProjects } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
-import {
-  refreshLinkedRemoteCatalogs,
-  useLinkedRemoteCatalogs,
-  useLinkedRemoteThreadActions,
-} from "../../state/linkedRemoteCatalogs";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
   searchThreadShellsAtom,
@@ -62,12 +57,6 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
-import {
-  LaunchLinkedThreadModal,
-  type LaunchLinkedThreadTarget,
-} from "../threads/LaunchLinkedThreadModal";
-import { linkedThreadRouteParams } from "../threads/linkedThreadRoute";
-import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 
 export function HomeRouteScreen() {
   const gt = useGT();
@@ -76,19 +65,7 @@ export function HomeRouteScreen() {
   const { layout, setPrimarySidebarSearchQuery, startNewTask } = useAdaptiveWorkspaceLayout();
   const { primarySidebarSearchQuery } = useWorkspacePaneState();
   const selectDetail = useSelectWorkspaceDetail();
-  const registry = useContext(RegistryContext);
-  const localProjects = useProjects();
-  const linkedRemote = useLinkedRemoteCatalogs();
-  const [launchLinkedTarget, setLaunchLinkedTarget] = useState<LaunchLinkedThreadTarget | null>(
-    null,
-  );
-  const projects = useMemo(
-    () =>
-      linkedRemote.projects.length === 0
-        ? localProjects
-        : [...localProjects, ...linkedRemote.projects],
-    [localProjects, linkedRemote.projects],
-  );
+  const projects = useProjects();
   // Stop rebuilding the streaming thread list while Thread covers Home.
   const visible = useHomeRouteVisible();
   // Split views keep the thread open beside the list, so nothing marks the end of reading it.
@@ -108,16 +85,11 @@ export function HomeRouteScreen() {
   useThreadListOnScreen(
     visible && !searching && (!layout.usesSplitView || Boolean(nativePrimaryColumn)),
   );
-  const localThreads = useLaunchingThreads(
+  const threads = useLaunchingThreads(
     useAtomValueWhileVisible(
       searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
       visible,
     ),
-  );
-  const threads = useMemo(
-    () =>
-      linkedRemote.threads.length === 0 ? localThreads : [...localThreads, ...linkedRemote.threads],
-    [localThreads, linkedRemote.threads],
   );
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const navigation = useNavigation();
@@ -140,24 +112,8 @@ export function HomeRouteScreen() {
       runWhenHomeCovered(() => workspace.cancelSearch("threads"));
     selectDetail({ name: "Thread", params });
   };
-  const handleSelectThread = (thread: EnvironmentThreadShell) => {
-    const linked = linkedRemote.viaByEnvironmentId.get(thread.environmentId);
-    if (linked) {
-      rememberQuery(searchQuery);
-      if (searchQuery !== "" && clearsSearchOnOpen && workspace)
-        runWhenHomeCovered(() => workspace.cancelSearch("threads"));
-      selectDetail({
-        name: "LinkedThread",
-        params: linkedThreadRouteParams(
-          { environmentId: thread.environmentId, threadId: thread.id },
-          { viaEnvironmentId: linked.viaEnvironmentId, label: linked.label },
-          thread.title || null,
-        ),
-      });
-      return;
-    }
+  const handleSelectThread = (thread: EnvironmentThreadShell) =>
     selectThreadRoute({ environmentId: String(thread.environmentId), threadId: String(thread.id) });
-  };
   const handleNewThreadOnBranch = (thread: EnvironmentThreadShell) => {
     selectThreadRoute({
       draft: {
@@ -171,7 +127,6 @@ export function HomeRouteScreen() {
   };
 
   const threadListActions = useThreadListActions();
-  const linkedRemoteActions = useLinkedRemoteThreadActions(linkedRemote.viaByEnvironmentId);
   const {
     archiveThread,
     confirmDeleteThread,
@@ -186,34 +141,6 @@ export function HomeRouteScreen() {
     regenerateThreadTitle,
     unsettleThread,
   } = threadListActions;
-  const isLinkedThread = (thread: EnvironmentThreadShell) =>
-    linkedRemote.viaByEnvironmentId.has(thread.environmentId);
-  const handleArchiveThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread) ? linkedRemoteActions.archiveThread(thread) : archiveThread(thread);
-  const handleDeleteThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread)
-      ? linkedRemoteActions.archiveThread(thread)
-      : confirmDeleteThread(thread);
-  const handleSettleThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread) ? linkedRemoteActions.settleThread(thread) : settleThread(thread);
-  const handleUnsettleThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread) ? linkedRemoteActions.unsettleThread(thread) : unsettleThread(thread);
-  const handleSnoozeThread = (thread: EnvironmentThreadShell, snoozedUntil: string) =>
-    isLinkedThread(thread)
-      ? linkedRemoteActions.snoozeThread(thread, snoozedUntil)
-      : snoozeThread(thread, snoozedUntil);
-  const handleUnsnoozeThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread) ? linkedRemoteActions.unsnoozeThread(thread) : unsnoozeThread(thread);
-  const handlePinThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread) ? linkedRemoteActions.pinThread(thread) : pinThread(thread);
-  const handleUnpinThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread) ? linkedRemoteActions.unpinThread(thread) : unpinThread(thread);
-  const handleRenameThread = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread) ? linkedRemoteActions.renameThread(thread) : renameThread(thread);
-  const handleRegenerateThreadTitle = (thread: EnvironmentThreadShell) =>
-    isLinkedThread(thread)
-      ? linkedRemoteActions.regenerateThreadTitle(thread)
-      : regenerateThreadTitle(thread);
   const pendingTasks = usePendingNewTasks();
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
@@ -221,18 +148,7 @@ export function HomeRouteScreen() {
     threadListEnvironmentsAtom,
     (state) => state.machineByEnvironmentId,
   );
-  const localEnvironments = homeListFilterEnvironments(workspaceEnvironments, machines);
-  const environments = useMemo(() => {
-    if (linkedRemote.environments.length === 0) return localEnvironments;
-    const remoteItems = linkedRemote.environments.map((remote) => ({
-      environmentId: remote.environmentId,
-      label: remote.label,
-      icon: ENVIRONMENT_MACHINE_SYMBOLS[remote.machineKind],
-      connectionState: "connected" as const,
-      isPinned: false,
-    }));
-    return [...localEnvironments, ...remoteItems];
-  }, [localEnvironments, linkedRemote.environments]);
+  const environments = homeListFilterEnvironments(workspaceEnvironments, machines);
   const availableEnvironmentIds = useMemo(
     () => new Set(environments.map((environment) => environment.environmentId)),
     [environments],
@@ -321,18 +237,6 @@ export function HomeRouteScreen() {
               ...(hasSelectableThreads && !effectiveSelection.active
                 ? { onSelectThreads: () => setSelection(enterThreadSelection()) }
                 : {}),
-              ...(linkedRemote.environments.length > 0
-                ? {
-                    onRefreshLinkedEnvironments: () => refreshLinkedRemoteCatalogs(registry),
-                    linkedNewThreadActions: linkedRemote.environments
-                      .filter((remote) => remote.access !== "read-only")
-                      .map((remote) => ({
-                        environmentId: remote.environmentId,
-                        label: remote.label,
-                        onPress: () => setLaunchLinkedTarget({ remote }),
-                      })),
-                  }
-                : {}),
             },
             m,
           ),
@@ -343,23 +247,19 @@ export function HomeRouteScreen() {
         bulkActions={threadListActions}
         catalogState={catalogState}
         environments={environments}
-        linkedEnvironmentLabels={linkedRemote.environmentLabelsById}
-        linkedMachinesByEnvironmentId={linkedRemote.machineByEnvironmentId}
-        linkedProvidersByEnvironmentId={linkedRemote.providersByEnvironmentId}
-        linkedEnvironmentIds={linkedRemote.viaByEnvironmentId}
         onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
-        onArchiveThread={handleArchiveThread}
-        onDeleteThread={handleDeleteThread}
-        onSettleThread={handleSettleThread}
-        onSnoozeThread={handleSnoozeThread}
-        onUnsnoozeThread={handleUnsnoozeThread}
-        onUnsettleThread={handleUnsettleThread}
-        onPinThread={handlePinThread}
-        onUnpinThread={handleUnpinThread}
+        onArchiveThread={archiveThread}
+        onDeleteThread={confirmDeleteThread}
+        onSettleThread={settleThread}
+        onSnoozeThread={snoozeThread}
+        onUnsnoozeThread={unsnoozeThread}
+        onUnsettleThread={unsettleThread}
+        onPinThread={pinThread}
+        onUnpinThread={unpinThread}
         onSetThreadAutoSettle={setThreadAutoSettle}
         onMoveThread={moveThread}
-        onRenameThread={handleRenameThread}
-        onRegenerateThreadTitle={handleRegenerateThreadTitle}
+        onRenameThread={renameThread}
+        onRegenerateThreadTitle={regenerateThreadTitle}
         onEnvironmentChange={setSelectedEnvironmentId}
         onProjectChange={setSelectedProjectKey}
         onOpenSettings={() => selectTab("settings")}
@@ -380,11 +280,6 @@ export function HomeRouteScreen() {
           })
         }
         onNewThreadInProject={(folderProject) => {
-          const linked = linkedRemote.viaByEnvironmentId.get(folderProject.environmentId);
-          if (linked) {
-            setLaunchLinkedTarget({ remote: linked, initialProjectId: folderProject.id });
-            return;
-          }
           const project = readNewThreadProject(folderProject);
           selectThreadRoute({
             draft: {
@@ -397,17 +292,7 @@ export function HomeRouteScreen() {
         }}
         onSelectionChange={setSelection}
         onHasSelectableThreadsChange={setHasSelectableThreads}
-        onStartNewTask={() => {
-          const selectedRemote =
-            selectedEnvironmentId === null
-              ? undefined
-              : linkedRemote.viaByEnvironmentId.get(selectedEnvironmentId);
-          if (selectedRemote && selectedRemote.access !== "read-only") {
-            setLaunchLinkedTarget({ remote: selectedRemote });
-            return;
-          }
-          startNewTask();
-        }}
+        onStartNewTask={startNewTask}
         pendingTasks={pendingTasks}
         projectGroupingMode={listOptions.projectGroupingMode}
         projects={projects}
@@ -419,10 +304,6 @@ export function HomeRouteScreen() {
         selection={effectiveSelection}
         threads={threads}
         visible={visible}
-      />
-      <LaunchLinkedThreadModal
-        target={launchLinkedTarget}
-        onClose={() => setLaunchLinkedTarget(null)}
       />
     </>
   );
