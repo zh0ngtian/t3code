@@ -1,11 +1,13 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
-  CLI_RELEASE_BASE_URL_ENV,
   CLI_RELEASE_CHANNELS,
+  CLI_RELEASE_REPOSITORY_ENV,
   cliReleaseIndexPageUrl,
   cliReleaseChannelOf,
   newestCliReleaseVersion,
   releaseAssetUrl,
+  resolveCliReleaseBaseUrl,
+  resolveCliReleaseRepository,
   updateFeedFileName,
   type CliReleaseChannel,
 } from "@t3tools/shared/cliRelease";
@@ -119,11 +121,15 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
   const httpClient = yield* HttpClient.HttpClient;
   const environment = yield* HostProcess.Environment;
   const githubToken = resolveGithubToken(explicitGithubToken, environment);
+  const repository = resolveCliReleaseRepository(environment[CLI_RELEASE_REPOSITORY_ENV]);
   // GitHub includes every asset and release note. Try a short first page for frequent
   // background checks, then restart at page one at full size to avoid skipping releases.
   const recentCount = channel === "nightly" ? 5 : 20;
   for (let page = channel === "preview" ? 1 : 0; page <= RELEASE_INDEX_MAX_PAGES; page += 1) {
-    const url = page === 0 ? cliReleaseIndexPageUrl(1, recentCount) : cliReleaseIndexPageUrl(page);
+    const url =
+      page === 0
+        ? cliReleaseIndexPageUrl(1, recentCount, repository)
+        : cliReleaseIndexPageUrl(page, 100, repository);
     const request = HttpClientRequest.get(url).pipe(
       HttpClientRequest.setHeader("Accept", "application/vnd.github+json"),
     );
@@ -622,8 +628,8 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     }
   }
 
-  const releaseBaseUrl =
-    mirror?.feedUrl ?? (environment[CLI_RELEASE_BASE_URL_ENV]?.trim() || undefined);
+  const releaseBaseUrl = mirror?.feedUrl ?? resolveCliReleaseBaseUrl(environment);
+  const releaseRepository = resolveCliReleaseRepository(environment[CLI_RELEASE_REPOSITORY_ENV]);
   const runtime = yield* ensurePinnedRuntimeInstalled({
     onProgress: progress.report,
     baseDir: input.baseDir,
@@ -635,6 +641,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     platform,
     arch,
     releaseBaseUrl,
+    releaseRepository,
     githubToken: releaseBaseUrl === undefined ? githubToken : undefined,
     requirePublishedRelease: mirror !== undefined,
     validate: (runtime) =>

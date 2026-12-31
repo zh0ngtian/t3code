@@ -11,6 +11,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -26,8 +27,13 @@ import * as HttpClient from "effect/http/HttpClient";
 
 import {
   CLI_RELEASE_BASE_URL_ENV,
+  CLI_RELEASE_REPOSITORY_ENV,
+  SERVER_AUTO_UPDATE_ENV,
+  SERVER_AUTO_UPDATE_INTERVAL_MINUTES_ENV,
   cliReleaseChannelOf,
   crossesReleaseTrack,
+  resolveCliReleaseBaseUrl,
+  resolveCliReleaseRepository,
 } from "@t3tools/shared/cliRelease";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -180,10 +186,31 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const arch = yield* HostProcess.Architecture;
   const httpClient = yield* HttpClient.HttpClient;
   const mirror = managedUpdateMirror(policy.document);
+  const configuredReleaseRepository = Option.getOrUndefined(
+    yield* Config.String(CLI_RELEASE_REPOSITORY_ENV).pipe(Config.option),
+  );
+  const configuredReleaseBaseUrl = Option.getOrUndefined(
+    yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option),
+  );
+  const releaseRepository = resolveCliReleaseRepository(configuredReleaseRepository);
   const releaseBaseUrl =
     mirror?.feedUrl ??
-    Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option));
+    resolveCliReleaseBaseUrl({
+      [CLI_RELEASE_BASE_URL_ENV]: configuredReleaseBaseUrl,
+      [CLI_RELEASE_REPOSITORY_ENV]: configuredReleaseRepository,
+    });
   const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const autoUpdateEnabled = Option.getOrElse(
+    yield* Config.Boolean(SERVER_AUTO_UPDATE_ENV).pipe(Config.option),
+    () => false,
+  );
+  const autoUpdateIntervalMinutes = Math.max(
+    5,
+    Option.getOrElse(
+      yield* Config.Int(SERVER_AUTO_UPDATE_INTERVAL_MINUTES_ENV).pipe(Config.option),
+      () => 60,
+    ),
+  );
   const installing = yield* Ref.make(false);
   const refusedUpdates = yield* RefusedUpdates;
 
@@ -262,6 +289,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         platform,
         arch,
         releaseBaseUrl,
+        releaseRepository,
         requirePublishedRelease: mirror !== undefined,
         validate: (runtime) =>
           runStagedServicePreflight({
@@ -355,31 +383,41 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       ),
     );
     const stageLatest = Effect.fn("cloud.server_self_update.stage_latest")(function* () {
-      if ((yield* readAlwaysOn(secrets)) !== true) return;
+      if (!autoUpdateEnabled && (yield* readAlwaysOn(secrets)) !== true) return;
       if (yield* Ref.get(installing)) return;
       const targetVersion = yield* mirror === undefined
         ? resolveNewestVersion(channel)
         : resolveMirrorVersion(mirror, channel);
+      const baselineVersion = autoUpdateEnabled
+        ? packageJson.version
+        : (staged ?? packageJson.version);
       if (
         !isExactServiceVersion(targetVersion) ||
         targetVersion === refused ||
-        compareExactServiceVersions(targetVersion, staged ?? packageJson.version) <= 0
+        compareExactServiceVersions(targetVersion, baselineVersion) <= 0
       )
         return;
-      yield* update({ targetVersion, stageOnly: true }).pipe(
-        Effect.tapError((error) =>
-          Effect.gen(function* () {
-            if (!isPreflightBlocked(error.cause)) return;
-            refused = targetVersion;
-            if (!(error.cause.untilRestart ?? (yield* launcherRefusesUntilRestart))) return;
-            yield* SubscriptionRef.update(refusedUpdates, (refusals) =>
-              [...refusals, { targetVersion, reason: error.reason }].slice(-MAX_REFUSED_UPDATES),
-            );
-          }),
-        ),
-      );
-      staged = targetVersion;
-      yield* Effect.logInfo("Server update ready to install.", { targetVersion });
+      if (staged !== targetVersion) {
+        yield* update({ targetVersion, stageOnly: true }).pipe(
+          Effect.tapError((error) =>
+            Effect.gen(function* () {
+              if (!isPreflightBlocked(error.cause)) return;
+              refused = targetVersion;
+              if (!(error.cause.untilRestart ?? (yield* launcherRefusesUntilRestart))) return;
+              yield* SubscriptionRef.update(refusedUpdates, (refusals) =>
+                [...refusals, { targetVersion, reason: error.reason }].slice(-MAX_REFUSED_UPDATES),
+              );
+            }),
+          ),
+        );
+        staged = targetVersion;
+        yield* Effect.logInfo("Server update ready to install.", { targetVersion });
+      }
+      if (autoUpdateEnabled) {
+        yield* Effect.logInfo("Auto-updating server via service launcher.", { targetVersion });
+        yield* update({ targetVersion });
+        return;
+      }
       // A long-running nightly service can see many releases between restarts.
       if (!(yield* Ref.get(installing))) {
         yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: true, staged });
@@ -390,8 +428,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         Effect.catch((error) =>
           Effect.logWarning("Could not stage a server update.", { reason: error.message }),
         ),
-        Effect.repeat(Schedule.spaced("1 hour")),
-        Effect.delay("1 minute"),
+        Effect.repeat(Schedule.spaced(Duration.minutes(autoUpdateIntervalMinutes))),
+        Effect.delay(autoUpdateEnabled ? Duration.seconds(20) : Duration.minutes(1)),
       ),
     );
   }

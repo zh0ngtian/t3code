@@ -4,9 +4,32 @@ import * as Schema from "effect/Schema";
 import { compareSemverVersions } from "./semver.ts";
 
 const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
+const CLI_RELEASE_REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
+export const CLI_RELEASE_REPOSITORY_ENV = "T3CODE_RELEASE_REPOSITORY";
+export const SERVER_AUTO_UPDATE_ENV = "T3CODE_AUTO_UPDATE";
+export const SERVER_AUTO_UPDATE_INTERVAL_MINUTES_ENV = "T3CODE_AUTO_UPDATE_INTERVAL_MINUTES";
+
+export function resolveCliReleaseRepository(raw: string | undefined): string {
+  const trimmed = raw?.trim();
+  return trimmed !== undefined && CLI_RELEASE_REPOSITORY_PATTERN.test(trimmed)
+    ? trimmed
+    : CLI_RELEASE_REPOSITORY;
+}
+
+export function resolveCliReleaseBaseUrl(
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const explicit = env[CLI_RELEASE_BASE_URL_ENV]?.trim();
+  if (explicit) return explicit;
+  const repo = env[CLI_RELEASE_REPOSITORY_ENV]?.trim();
+  if (repo !== undefined && CLI_RELEASE_REPOSITORY_PATTERN.test(repo)) {
+    return `https://github.com/${repo}/releases/download`;
+  }
+  return undefined;
+}
 
 // Keep archive keys aligned with the Linux matrix, Windows ARM64 build, and cli_archive rows in release.yml,
 // and with the SSH runner's host check in packages/ssh/src/tunnel.ts.
@@ -144,8 +167,12 @@ export function acceptsTrackSwitchRelease(
 }
 
 /** Page until the channel matches; nightlies can push preview/stable releases past the first page. */
-export function cliReleaseIndexPageUrl(page: number, pageSize = 100): string {
-  return `https://api.github.com/repos/${CLI_RELEASE_REPOSITORY}/releases?per_page=${pageSize}&page=${page}`;
+export function cliReleaseIndexPageUrl(
+  page: number,
+  pageSize = 100,
+  repository: string = CLI_RELEASE_REPOSITORY,
+): string {
+  return `https://api.github.com/repos/${resolveCliReleaseRepository(repository)}/releases?per_page=${pageSize}&page=${page}`;
 }
 
 /** Draft assets are not publicly downloadable; include them only when authenticated. */
