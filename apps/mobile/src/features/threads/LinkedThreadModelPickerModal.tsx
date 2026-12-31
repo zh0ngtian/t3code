@@ -1,17 +1,139 @@
+import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import type {
+  ModelCapabilities,
+  ProviderOptionDescriptor,
   ProviderOptionSelection,
   ProviderOptionSelectionValue,
 } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestratorMcpProviderCapability } from "@t3tools/contracts/orchestratorMcp";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { SymbolView } from "../../components/ui/AppSymbol";
+import type { ModelOption } from "../../lib/modelOptions";
+import { ModelRow } from "./ThreadSettingsRows";
+
+type RemoteProviderModel = OrchestratorMcpProviderCapability["models"][number];
+
+function mapRemoteOptionDescriptors(
+  model: RemoteProviderModel,
+): ReadonlyArray<ProviderOptionDescriptor> | undefined {
+  if (!model.options || model.options.length === 0) return undefined;
+  const descriptors: ProviderOptionDescriptor[] = [];
+  for (const option of model.options) {
+    const id = option.id.trim();
+    if (id.length === 0) continue;
+    const trimmedId = TrimmedNonEmptyString.make(id);
+    if (option.values.length > 0 && option.values.every((val) => typeof val === "boolean")) {
+      descriptors.push({
+        id: trimmedId,
+        label: trimmedId,
+        type: "boolean",
+        ...(typeof option.default === "boolean" ? { currentValue: option.default } : {}),
+      });
+      continue;
+    }
+    const choices = option.values
+      .map((val) => String(val).trim())
+      .filter((val) => val.length > 0)
+      .map((val) => {
+        const trimmedVal = TrimmedNonEmptyString.make(val);
+        return {
+          id: trimmedVal,
+          label: trimmedVal,
+          ...(option.default !== undefined && String(option.default) === val
+            ? { isDefault: true }
+            : {}),
+        };
+      });
+    if (choices.length === 0) continue;
+    const defaultValue =
+      option.default !== undefined && String(option.default).trim().length > 0
+        ? TrimmedNonEmptyString.make(String(option.default).trim())
+        : undefined;
+    descriptors.push({
+      id: trimmedId,
+      label: trimmedId,
+      type: "select",
+      options: choices,
+      ...(defaultValue !== undefined ? { currentValue: defaultValue } : {}),
+    });
+  }
+  return descriptors.length > 0 ? descriptors : undefined;
+}
+
+export function buildRemoteModelOption(
+  provider: OrchestratorMcpProviderCapability,
+  model: RemoteProviderModel,
+): ModelOption {
+  const providerLabel = provider.displayName ?? provider.driverKind;
+  const label = model.label ?? model.id;
+  const shortName = resolveModelShortName({ name: label }, provider.driverKind);
+  const optionDescriptors = mapRemoteOptionDescriptors(model);
+  const capabilities: ModelCapabilities | null = optionDescriptors ? { optionDescriptors } : null;
+  return {
+    key: `${provider.providerInstanceId}:${model.id}`,
+    slug: model.id,
+    label,
+    ...(shortName ? { shortName } : {}),
+    subtitle: model.label && model.label !== model.id ? model.id : "",
+    providerKey: provider.providerInstanceId,
+    providerLabel,
+    providerDriver: provider.driverKind,
+    isDefault: false,
+    isLegacy: false,
+    capabilities,
+    selection: {
+      instanceId: provider.providerInstanceId,
+      model: model.id,
+    },
+  };
+}
+
+export function findRemoteModelOption(
+  providers: ReadonlyArray<OrchestratorMcpProviderCapability>,
+  selection: ModelSelection | null,
+  fallbackModelId: string | null,
+): {
+  readonly modelOption: ModelOption | null;
+  readonly providerDriver: ProviderDriverKind | undefined;
+} {
+  const modelId = selection?.model ?? fallbackModelId;
+  if (!modelId) {
+    return { modelOption: null, providerDriver: undefined };
+  }
+  for (const provider of providers) {
+    if (selection && provider.providerInstanceId !== selection.instanceId) {
+      continue;
+    }
+    const match = provider.models.find((entry) => entry.id === modelId);
+    if (match) {
+      return {
+        modelOption: buildRemoteModelOption(provider, match),
+        providerDriver: provider.driverKind,
+      };
+    }
+  }
+  if (selection) {
+    const providerMatch = providers.find(
+      (provider) => provider.providerInstanceId === selection.instanceId,
+    );
+    if (providerMatch) {
+      return {
+        modelOption: buildRemoteModelOption(providerMatch, { id: modelId }),
+        providerDriver: providerMatch.driverKind,
+      };
+    }
+  }
+  return { modelOption: null, providerDriver: undefined };
+}
 
 export function LinkedThreadModelPickerModal(props: {
   readonly visible: boolean;
@@ -117,10 +239,11 @@ function LinkedThreadModelPickerBody(props: {
                     }}
                     className={
                       selected
-                        ? "rounded-full bg-primary px-3.5 py-2"
-                        : "rounded-full border border-border bg-card px-3.5 py-2"
+                        ? "flex-row items-center gap-1.5 rounded-full bg-primary px-3.5 py-2"
+                        : "flex-row items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-2"
                     }
                   >
+                    <ProviderIcon provider={provider.driverKind} size={15} />
                     <Text
                       className={
                         selected
@@ -141,36 +264,19 @@ function LinkedThreadModelPickerBody(props: {
               <Text className="font-t3-medium text-xs uppercase text-foreground-muted">
                 {gt`Model`}
               </Text>
-              <View className="overflow-hidden rounded-2xl border border-border bg-card">
-                {activeProvider.models.map((model, index) => {
-                  const selected = model.id === activeModel?.id;
+              <View className="rounded-2xl border border-border bg-card py-1.5">
+                {activeProvider.models.map((model) => {
+                  const option = buildRemoteModelOption(activeProvider, model);
                   return (
-                    <Pressable
+                    <ModelRow
                       key={model.id}
+                      option={option}
+                      selected={model.id === activeModel?.id}
                       onPress={() => setSelectedModelId(model.id)}
-                      className={`flex-row items-center justify-between px-3.5 py-3 active:opacity-70 ${
-                        index > 0 ? "border-t border-border-subtle" : ""
-                      }`}
-                    >
-                      <View className="min-w-0 flex-1 gap-0.5 pr-2">
-                        <Text numberOfLines={1} className="font-t3-medium text-sm text-foreground">
-                          {model.label ?? model.id}
-                        </Text>
-                        {model.label && model.label !== model.id ? (
-                          <Text numberOfLines={1} className="text-xs text-foreground-muted">
-                            {model.id}
-                          </Text>
-                        ) : null}
-                      </View>
-                      {selected ? (
-                        <SymbolView
-                          name="checkmark"
-                          size={15}
-                          tintColorClassName="accent-primary"
-                          type="monochrome"
-                        />
-                      ) : null}
-                    </Pressable>
+                      isFavorite={model.favorite === true}
+                      favoritesLoaded={false}
+                      onToggleFavorite={() => {}}
+                    />
                   );
                 })}
               </View>

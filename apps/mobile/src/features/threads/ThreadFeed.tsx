@@ -413,6 +413,7 @@ import {
   resolveWorkspaceRelativeFilePath,
 } from "../files/filePath";
 import { useForkFromRun } from "./useForkFromRun";
+import { useThreadFeedBridge } from "./thread-feed-bridge-context";
 import { resolveUserMessageIntentBadge } from "./userMessageIntentBadge";
 import {
   fileChipClipboardPath,
@@ -603,17 +604,22 @@ function AssistantForkButton(props: {
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly sourceTitle: string;
 }) {
+  const bridge = useThreadFeedBridge();
   const support = useV2ItemSupport({
     environmentId: props.environmentId,
     sourceThreadId: props.projectedItem.sourceThreadId,
     sourceItemId: props.projectedItem.sourceItemId,
   });
   const gt = useGT();
-  const { fork, busy } = useForkFromRun(props.environmentId, props.sourceTitle);
-  const canFork = canForkProjectedAssistantItem({
-    projectedItem: props.projectedItem,
-    capabilities: support.providerSession?.capabilities,
-  });
+  const { fork, busy: directBusy } = useForkFromRun(props.environmentId, props.sourceTitle);
+  const canFork =
+    bridge !== null
+      ? bridge.canFork
+      : canForkProjectedAssistantItem({
+          projectedItem: props.projectedItem,
+          capabilities: support.providerSession?.capabilities,
+        });
+  const busy = bridge !== null ? bridge.forking : directBusy;
   const runId = props.projectedItem.item.runId;
 
   if (!canFork || runId === null) return null;
@@ -624,6 +630,10 @@ function AssistantForkButton(props: {
       accessibilityLabel={gt`Fork from this response`}
       disabled={busy}
       onPress={() => {
+        if (bridge !== null) {
+          bridge.onForkFromRun(runId);
+          return;
+        }
         fork({ sourceThreadId: props.projectedItem.sourceThreadId, runId });
       }}
       className="h-7 w-7 items-center justify-center disabled:opacity-40"

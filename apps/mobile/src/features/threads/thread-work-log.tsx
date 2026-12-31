@@ -99,10 +99,12 @@ import {
   threadReadTarget,
   toolArgumentLanguage,
   toolCallLines,
+  turnItemDetailRevision,
   turnItemOutputImages,
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { useTurnItemDetail } from "../../state/queries";
+import { useThreadFeedBridge } from "./thread-feed-bridge-context";
 import {
   resolveThreadWorkGroupInitialScroll,
   type ThreadWorkGroupScrollPosition,
@@ -135,7 +137,7 @@ import { environmentThreadShells } from "../../state/threads";
 import { environmentPresentations } from "../../state/presentation";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
-import { useLinkedEnvironments } from "../../state/peerLinks";
+import { peerLinkEnvironment, useLinkedEnvironments } from "../../state/peerLinks";
 import { startShimmerSteps } from "./work-shimmer-steps";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 
@@ -662,6 +664,25 @@ export function ThreadWorkLog(props: ThreadWorkLogProps) {
   );
 }
 
+function useWorkLogTurnItemDetail(target: Parameters<typeof useTurnItemDetail>[0]) {
+  const bridge = useThreadFeedBridge();
+  const direct = useTurnItemDetail(bridge === null ? target : null);
+  const bridged = useEnvironmentQuery(
+    bridge !== null && target !== null
+      ? peerLinkEnvironment.threadItem({
+          environmentId: bridge.target.viaEnvironmentId,
+          input: {
+            environmentId: bridge.target.environmentId,
+            threadId: target.row.sourceThreadId,
+            itemId: target.row.sourceItemId,
+            revision: turnItemDetailRevision(target.row.item),
+          },
+        })
+      : null,
+  );
+  return bridge !== null ? bridged : direct;
+}
+
 function ThreadReasoningGroupEntry(props: {
   readonly row: ThreadFeedActivity;
   readonly detailRef?: ScopedThreadRef | null | undefined;
@@ -676,7 +697,7 @@ function ThreadReasoningGroupEntry(props: {
       ? environmentThreadDetails.reasoningTextAtom(props.detailRef, reasoning.id)
       : NO_STREAMING_TEXT,
   );
-  const fetchedDetail = useTurnItemDetail(
+  const fetchedDetail = useWorkLogTurnItemDetail(
     props.row.fetchesDetail
       ? { environmentId: props.environmentId, row: props.row.projectedItem }
       : null,
@@ -1240,7 +1261,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const streamsOutput =
     useCommandOutputStreaming(props.environmentId) &&
     row.projectedItem.item.type === "command_execution";
-  const fetchedDetail = useTurnItemDetail(
+  const fetchedDetail = useWorkLogTurnItemDetail(
     expanded && row.fetchesDetail && !streamsOutput
       ? { environmentId: props.environmentId, row: row.projectedItem }
       : null,
