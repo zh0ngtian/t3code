@@ -278,7 +278,14 @@ import {
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import { SidebarLinkedEnvironments } from "./sidebar/SidebarLinkedEnvironments";
+import {
+  LaunchLinkedThreadDialog,
+  type LaunchLinkedThreadDialogTarget,
+} from "./sidebar/SidebarLinkedEnvironments";
+import {
+  linkedSidebarProviderEntriesAtom,
+  useLinkedRemoteCatalogs,
+} from "../state/linkedRemoteCatalogs";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
@@ -954,14 +961,34 @@ function isOptimisticDropReleased(input: {
 
 // Build maps in a hook so the compiler can prove they are frozen and cache them.
 function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
-  const projects = useProjects();
-  const environments = useEnvironmentIdentities();
+  const localProjects = useProjects();
+  const localEnvironments = useEnvironmentIdentities();
+  const linkedRemote = useLinkedRemoteCatalogs();
+  const projects =
+    linkedRemote.projects.length === 0
+      ? localProjects
+      : [...localProjects, ...linkedRemote.projects];
+  const environments =
+    linkedRemote.environments.length === 0
+      ? localEnvironments
+      : [
+          ...localEnvironments,
+          ...linkedRemote.environments.map((remote) => ({
+            environmentId: remote.environmentId,
+            label: remote.label,
+          })),
+        ];
   const allServerConfigs = useServerConfigEnvironmentIds();
   const serverConfigs =
     excludedEnvironmentIds.size === 0
       ? allServerConfigs
       : new Set([...allServerConfigs].filter((id) => !excludedEnvironmentIds.has(id)));
-  const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
+  const localProviderEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
+  const linkedProviderEntriesByEnvironment = useAtomValue(linkedSidebarProviderEntriesAtom);
+  const providerEntriesByEnvironment =
+    linkedProviderEntriesByEnvironment.size === 0
+      ? localProviderEntriesByEnvironment
+      : new Map([...localProviderEntriesByEnvironment, ...linkedProviderEntriesByEnvironment]);
   const projectGroups = useSidebarProjectGroups(excludedEnvironmentIds);
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const projectIconFallbacksByKey = useAtomValue(projectIconFallbacksByKeyAtom(groupingSettings));
@@ -982,6 +1009,7 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
   return {
     environments,
     projects,
+    linkedRemote,
     serverConfigs,
     projectGroups,
     environmentLabelById,
@@ -1043,6 +1071,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const {
     environments,
     projects,
+    linkedRemote,
     serverConfigs,
     projectGroups,
     environmentLabelById,
@@ -1051,6 +1080,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectDisplayNameByKey,
     projectIconFallbacksByKey,
   } = useSidebarLookups(excludedEnvironmentIds);
+  const [launchLinkedTarget, setLaunchLinkedTarget] =
+    useState<LaunchLinkedThreadDialogTarget | null>(null);
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -1133,7 +1164,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
-  const { handleNewThread } = newThreadContext;
+  const { handleNewThread: handleLocalNewThread } = newThreadContext;
+  const handleNewThread: typeof handleLocalNewThread = (projectRef, options) => {
+    const linked = linkedRemote.viaByEnvironmentId.get(projectRef.environmentId);
+    if (linked) {
+      setLaunchLinkedTarget({ remote: linked, initialProjectId: projectRef.projectId });
+      return Promise.resolve(null);
+    }
+    return handleLocalNewThread(projectRef, options);
+  };
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const clearSelection = useThreadSelectionStore((s) => s.clearSelection);
   const toggleThreadSelection = useThreadSelectionStore((s) => s.toggleThread);
@@ -1229,11 +1268,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isMobile) setOpenMobile(false);
     openCommandPalette({ open: "add-project" });
   });
-  const routeThreadRef = resolveActiveThreadRouteRef(
-    routeTarget,
-    routeDraftThread,
-    routeDraftRedirect,
-  );
+  const routeLinkedThreadRef = useMatches({
+    select: (matches) => {
+      for (const match of matches) {
+        const params = match.params as {
+          readonly linkedEnvironmentId?: string;
+          readonly linkedThreadId?: string;
+        };
+        if (params.linkedEnvironmentId && params.linkedThreadId) {
+          return scopeThreadRef(
+            params.linkedEnvironmentId as EnvironmentId,
+            params.linkedThreadId as ThreadId,
+          );
+        }
+      }
+      return null;
+    },
+  });
+  const routeThreadRef =
+    resolveActiveThreadRouteRef(routeTarget, routeDraftThread, routeDraftRedirect) ??
+    routeLinkedThreadRef;
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
   const pagePanelRef = usePagePanelRef();
   const shortcutPanelRef = routeThreadRef ?? pagePanelRef;
@@ -1260,7 +1314,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
-  const allThreads = useQuietThreadShells(isSearchingThreads);
+  const localThreads = useQuietThreadShells(isSearchingThreads);
+  const allThreads =
+    linkedRemote.threads.length === 0 ? localThreads : [...localThreads, ...linkedRemote.threads];
   const threads =
     excludedEnvironmentIds.size === 0
       ? allThreads
@@ -1747,6 +1803,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (isMobile) {
       setOpenMobile(false);
+    }
+    const linked = linkedRemote.viaByEnvironmentId.get(threadRef.environmentId);
+    if (linked) {
+      return router.navigate({
+        to: "/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId",
+        params: {
+          viaEnvironmentId: linked.viaEnvironmentId,
+          linkedEnvironmentId: threadRef.environmentId,
+          linkedThreadId: threadRef.threadId,
+        },
+      });
     }
     return router.navigate({
       to: "/$environmentId/$threadId",
@@ -4597,9 +4664,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             </DndContext>
           ) : null}
         </SidebarGroup>
-        <SidebarLinkedEnvironments />
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />
+      <LaunchLinkedThreadDialog
+        target={launchLinkedTarget}
+        onClose={() => setLaunchLinkedTarget(null)}
+      />
     </SidebarFolderDrop>
   );
 }

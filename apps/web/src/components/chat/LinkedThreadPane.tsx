@@ -159,7 +159,6 @@ function makeComposerRequestId(): string {
 
 function LinkedThreadInteractiveComposer(props: {
   readonly surface: LinkedThreadSurface;
-  readonly via: string;
   readonly working: boolean;
   readonly providers: ReadonlyArray<OrchestratorMcpProviderCapability>;
   readonly currentModelKey: string | null;
@@ -168,7 +167,7 @@ function LinkedThreadInteractiveComposer(props: {
   readonly connectAction?: ReactNode;
   readonly notices: ReadonlyArray<ComposerBannerStackItem>;
 }) {
-  const { surface, via } = props;
+  const { surface } = props;
   const gt = useGT();
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -353,7 +352,7 @@ function LinkedThreadInteractiveComposer(props: {
               placeholder={
                 props.working
                   ? gt`Send a follow-up or steer on ${{ label: surface.label }}…`
-                  : gt`Message ${{ label: surface.label }} via ${{ via }}…`
+                  : gt`Message ${{ label: surface.label }}…`
               }
               className="max-h-40 min-h-11 w-full resize-none bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
             />
@@ -361,8 +360,8 @@ function LinkedThreadInteractiveComposer(props: {
               <div className="flex min-w-0 items-center gap-2">
                 <span className="truncate text-xs text-muted-foreground">
                   {props.working
-                    ? gt`On ${{ label: surface.label }} via ${{ via }} · Working`
-                    : gt`On ${{ label: surface.label }} via ${{ via }}`}
+                    ? gt`On ${{ label: surface.label }} · Working`
+                    : gt`On ${{ label: surface.label }}`}
                 </span>
                 {modelOptions.length > 0 ? (
                   <Select
@@ -563,7 +562,6 @@ export function LinkedThread(props: {
     writeAccess === "writable" && projection !== null ? (
       <LinkedThreadInteractiveComposer
         surface={surface}
-        via={via}
         working={working}
         providers={catalogQuery.data?.providers ?? []}
         currentModelKey={currentModelKey}

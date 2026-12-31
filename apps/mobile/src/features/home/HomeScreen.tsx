@@ -145,7 +145,8 @@ import {
   useThreadListSelection,
   type BulkThreadListHandlers,
 } from "../threads/ThreadListSelectionBar";
-import { LinkedEnvironmentsSection } from "../threads/LinkedEnvironmentsSection";
+import { LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS } from "../../state/linkedRemoteCatalogs";
+import type { ThreadListProvider } from "../../state/thread-list-environments";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -164,6 +165,12 @@ interface HomeScreenProps {
   readonly environments: ReadonlyArray<
     HomeListFilterMenuEnvironment & Pick<WorkspaceEnvironment, "connectionState">
   >;
+  readonly linkedEnvironmentLabels?: ReadonlyMap<EnvironmentId, string>;
+  readonly linkedProvidersByEnvironmentId?: ReadonlyMap<
+    EnvironmentId,
+    ReadonlyArray<ThreadListProvider>
+  >;
+  readonly linkedEnvironmentIds?: ReadonlyMap<EnvironmentId, unknown>;
   readonly searchActive?: boolean;
   readonly searchQuery: string;
   readonly selectedEnvironmentId: EnvironmentId | null;
@@ -439,7 +446,16 @@ export function HomeScreen(props: HomeScreenProps) {
     () => homeProjectDisplayNamesByKey(projects, projectScopes),
     [projects, projectScopes],
   );
-  const environmentLabelsById = useSavedEnvironmentLabels();
+  const savedEnvironmentLabelsById = useSavedEnvironmentLabels();
+  const environmentLabelsById = useMemo(() => {
+    const linked = props.linkedEnvironmentLabels;
+    if (!linked || linked.size === 0) return savedEnvironmentLabelsById;
+    const merged = new Map(savedEnvironmentLabelsById);
+    for (const [id, label] of linked) {
+      if (!merged.has(id)) merged.set(id, label);
+    }
+    return merged;
+  }, [savedEnvironmentLabelsById, props.linkedEnvironmentLabels]);
   const {
     search: threadSearch,
     searchMatches: threadSearchMatchByKey,
@@ -510,7 +526,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const now = useThreadListNow(props.threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
-    providersByEnvironmentId,
+    providersByEnvironmentId: localProvidersByEnvironmentId,
     machineByEnvironmentId,
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
@@ -521,6 +537,15 @@ export function HomeScreen(props: HomeScreenProps) {
     activeReorderEnvironmentIds,
     titleRegenerationEnvironmentIds,
   } = listEnvironments;
+  const providersByEnvironmentId = useMemo(() => {
+    const linked = props.linkedProvidersByEnvironmentId;
+    if (!linked || linked.size === 0) return localProvidersByEnvironmentId;
+    const merged = new Map(localProvidersByEnvironmentId);
+    for (const [id, providers] of linked) {
+      if (!merged.has(id)) merged.set(id, providers);
+    }
+    return merged;
+  }, [localProvidersByEnvironmentId, props.linkedProvidersByEnvironmentId]);
   const rowPermissionsByEnvironmentId = useAtomValue(threadRowPermissionsAtom);
   const [readGroupDestinations] = useState(createThreadGroupDestinationsCache);
   const groupDestinationsOf = readGroupDestinations({
@@ -833,8 +858,10 @@ export function HomeScreen(props: HomeScreenProps) {
     const searchMatch = contentOnlyThreadKeys.has(searchMatchKey)
       ? threadSearchMatchByKey.get(searchMatchKey)
       : undefined;
-    const rowPermissions =
-      rowPermissionsByEnvironmentId.get(thread.environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS;
+    const isLinkedRemote = props.linkedEnvironmentIds?.has(thread.environmentId) === true;
+    const rowPermissions = isLinkedRemote
+      ? LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS
+      : (rowPermissionsByEnvironmentId.get(thread.environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS);
     return (
       <ThreadListRow
         threadSwipes={threadSwipes}
@@ -997,75 +1024,50 @@ export function HomeScreen(props: HomeScreenProps) {
     />
   );
 
-  const showLinkedEnvironments = !hasSearchQuery && scopedProjectGroup === null;
-
   if (!hasAnyThreads) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
           <View className="flex-1">
-            {props.catalogState.hasConnections && showLinkedEnvironments ? (
-              <ScrollView
-                className="flex-1"
-                contentContainerStyle={{
-                  paddingTop: Platform.OS === "ios" ? contentTopInset + 12 : 16,
-                  paddingBottom: listPaddingBottom,
-                  paddingLeft: contentSideInsets?.left ?? 0,
-                  paddingRight: contentSideInsets?.right ?? 0,
-                }}
-              >
-                <LinkedEnvironmentsSection selectedEnvironmentId={props.selectedEnvironmentId} />
-                <View className="mt-6 items-center px-8">
-                  <View className="w-full max-w-[430px]">
-                    <EmptyState
-                      title={emptyState.title}
-                      detail={emptyState.detail}
-                      variant="plain"
-                    />
+            <View
+              className={cn(
+                "flex-1 items-center justify-center px-8",
+                Platform.OS !== "android" && contentBackground,
+              )}
+              style={{
+                paddingBottom:
+                  Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
+                paddingTop: emptyTopInset,
+                paddingLeft: 32 + (contentSideInsets?.left ?? 0),
+                paddingRight: 32 + (contentSideInsets?.right ?? 0),
+              }}
+            >
+              <View className="w-full max-w-[430px]">
+                <EmptyState
+                  title={emptyState.title}
+                  detail={emptyState.detail}
+                  actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
+                  onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
+                  action={
+                    Platform.OS === "android" && emptyState.showsAddEnvironment ? (
+                      <FloatingActionButton
+                        label={gt`Add environment`}
+                        icon="plus"
+                        variant="extended"
+                        tone="primary"
+                        onPress={props.onAddConnection}
+                      />
+                    ) : undefined
+                  }
+                  variant="plain"
+                />
+                {emptyState.loading ? (
+                  <View className="mt-4 items-center">
+                    <AppActivityIndicator colorClassName="accent-icon-muted" />
                   </View>
-                </View>
-              </ScrollView>
-            ) : (
-              <View
-                className={cn(
-                  "flex-1 items-center justify-center px-8",
-                  Platform.OS !== "android" && contentBackground,
-                )}
-                style={{
-                  paddingBottom:
-                    Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
-                  paddingTop: emptyTopInset,
-                  paddingLeft: 32 + (contentSideInsets?.left ?? 0),
-                  paddingRight: 32 + (contentSideInsets?.right ?? 0),
-                }}
-              >
-                <View className="w-full max-w-[430px]">
-                  <EmptyState
-                    title={emptyState.title}
-                    detail={emptyState.detail}
-                    actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
-                    onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
-                    action={
-                      Platform.OS === "android" && emptyState.showsAddEnvironment ? (
-                        <FloatingActionButton
-                          label={gt`Add environment`}
-                          icon="plus"
-                          variant="extended"
-                          tone="primary"
-                          onPress={props.onAddConnection}
-                        />
-                      ) : undefined
-                    }
-                    variant="plain"
-                  />
-                  {emptyState.loading ? (
-                    <View className="mt-4 items-center">
-                      <AppActivityIndicator colorClassName="accent-icon-muted" />
-                    </View>
-                  ) : null}
-                </View>
+                ) : null}
               </View>
-            )}
+            </View>
             {recentSearchesOverlay}
           </View>
         </ScreenContent>
@@ -1153,27 +1155,12 @@ export function HomeScreen(props: HomeScreenProps) {
       <View className={containerClassName}>
         <ScreenContent surface="screen">
           <View className="flex-1">
-            {showLinkedEnvironments ? (
-              <ScrollView
-                className="flex-1"
-                contentContainerStyle={{
-                  paddingTop: 16,
-                  paddingBottom: listPaddingBottom,
-                  paddingLeft: androidListGutter,
-                  paddingRight: androidListGutter,
-                }}
-              >
-                <LinkedEnvironmentsSection selectedEnvironmentId={props.selectedEnvironmentId} />
-                <View className="mt-4 items-center px-4">{listEmpty}</View>
-              </ScrollView>
-            ) : (
-              <View
-                className="flex-1 items-center justify-center px-4"
-                style={{ paddingBottom: insets.bottom }}
-              >
-                {listEmpty}
-              </View>
-            )}
+            <View
+              className="flex-1 items-center justify-center px-4"
+              style={{ paddingBottom: insets.bottom }}
+            >
+              {listEmpty}
+            </View>
             {recentSearchesOverlay}
           </View>
         </ScreenContent>
@@ -1223,31 +1210,20 @@ export function HomeScreen(props: HomeScreenProps) {
                 // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
                 ListHeaderComponentStyle={{ zIndex: 1 }}
                 ListFooterComponent={
-                  <>
-                    {settledShelfExpanded && threadListLayout.hiddenSettledCount > 0 ? (
-                      <ThreadListShowMoreRow
-                        pane={sidebarSurface ? "sidebar" : "screen"}
-                        hiddenCount={threadListLayout.hiddenSettledCount}
-                        {...(olderSettledShelf.loading
-                          ? { state: "loading" as const }
-                          : olderSettledFailed
-                            ? { state: "failed" as const }
-                            : {})}
-                        onPress={() =>
-                          showMoreOlderSettled(
-                            olderSettledShelf,
-                            olderSettledFailed,
-                            showMoreSettled,
-                          )
-                        }
-                      />
-                    ) : null}
-                    {showLinkedEnvironments ? (
-                      <LinkedEnvironmentsSection
-                        selectedEnvironmentId={props.selectedEnvironmentId}
-                      />
-                    ) : null}
-                  </>
+                  settledShelfExpanded && threadListLayout.hiddenSettledCount > 0 ? (
+                    <ThreadListShowMoreRow
+                      pane={sidebarSurface ? "sidebar" : "screen"}
+                      hiddenCount={threadListLayout.hiddenSettledCount}
+                      {...(olderSettledShelf.loading
+                        ? { state: "loading" as const }
+                        : olderSettledFailed
+                          ? { state: "failed" as const }
+                          : {})}
+                      onPress={() =>
+                        showMoreOlderSettled(olderSettledShelf, olderSettledFailed, showMoreSettled)
+                      }
+                    />
+                  ) : null
                 }
                 // Rows inset their own content, so the card needs the same inset to clear the edges.
                 ListEmptyComponent={

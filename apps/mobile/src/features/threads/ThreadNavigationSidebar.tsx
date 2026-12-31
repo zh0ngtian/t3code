@@ -33,8 +33,9 @@ import type { OpenThread } from "../home/HostPressurePill";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
-import { useAtomValue } from "@effect/atom-react";
-import { use, useMemo, useRef, useState } from "react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { StackActions, useNavigation } from "@react-navigation/native";
+import { use, useContext, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -120,7 +121,14 @@ import {
 } from "./thread-list-shelf-anchor";
 import { useThreadListScrollAnchor } from "./thread-list-scroll-anchor";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { LinkedEnvironmentsSection } from "./LinkedEnvironmentsSection";
+import {
+  LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS,
+  refreshLinkedRemoteCatalogs,
+  useLinkedRemoteCatalogs,
+} from "../../state/linkedRemoteCatalogs";
+import { LaunchLinkedThreadModal, type LaunchLinkedThreadTarget } from "./LaunchLinkedThreadModal";
+import { linkedThreadRouteParams } from "./linkedThreadRoute";
+import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { RecentSearchList } from "../home/RecentSearchList";
 import { useRememberThreadSearch } from "../home/useThreadSearchHistory";
@@ -185,19 +193,45 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const { fabSize } = useAndroidControlSizing();
   const workspace = useWorkspaceTabControls();
   const listRef = useRef<LegendListRef>(null);
-  const projects = useProjects();
+  const registry = useContext(RegistryContext);
+  const navigation = useNavigation();
+  const localProjects = useProjects();
+  const linkedRemote = useLinkedRemoteCatalogs();
+  const [launchLinkedTarget, setLaunchLinkedTarget] = useState<LaunchLinkedThreadTarget | null>(
+    null,
+  );
+  const projects = useMemo(
+    () =>
+      linkedRemote.projects.length === 0
+        ? localProjects
+        : [...localProjects, ...linkedRemote.projects],
+    [localProjects, linkedRemote.projects],
+  );
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
   const searching = props.searchQuery.trim().length > 0;
   // The workspace keeps a hidden sidebar mounted. Search results read live rows, so the held
   // list is off screen and catches up meanwhile.
   useThreadListOnScreen(tabActive && props.visible && !searching);
-  const threads = useAtomValueWhileVisible(
+  const localThreads = useAtomValueWhileVisible(
     searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
     tabActive,
   );
+  const threads = useMemo(
+    () =>
+      linkedRemote.threads.length === 0 ? localThreads : [...localThreads, ...linkedRemote.threads],
+    [localThreads, linkedRemote.threads],
+  );
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
-  const environmentLabelsById = useSavedEnvironmentLabels();
+  const savedEnvironmentLabelsById = useSavedEnvironmentLabels();
+  const environmentLabelsById = useMemo(() => {
+    if (linkedRemote.environmentLabelsById.size === 0) return savedEnvironmentLabelsById;
+    const merged = new Map(savedEnvironmentLabelsById);
+    for (const [id, label] of linkedRemote.environmentLabelsById) {
+      if (!merged.has(id)) merged.set(id, label);
+    }
+    return merged;
+  }, [savedEnvironmentLabelsById, linkedRemote.environmentLabelsById]);
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const sidebarScrollGesture = useNativeGesture();
   const threadListActions = useThreadListActions();
@@ -225,10 +259,21 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     selectDetail({ name: "Thread", params }),
   );
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
-  const environments = homeListFilterEnvironments(
+  const localEnvironments = homeListFilterEnvironments(
     workspaceEnvironments,
     listEnvironments.machineByEnvironmentId,
   );
+  const environments = useMemo(() => {
+    if (linkedRemote.environments.length === 0) return localEnvironments;
+    const remoteItems = linkedRemote.environments.map((remote) => ({
+      environmentId: remote.environmentId,
+      label: remote.label,
+      icon: ENVIRONMENT_MACHINE_SYMBOLS.server,
+      connectionState: "connected" as const,
+      isPinned: false,
+    }));
+    return [...localEnvironments, ...remoteItems];
+  }, [localEnvironments, linkedRemote.environments]);
   const availableEnvironmentIds = new Set(
     environments.map((environment) => environment.environmentId),
   );
@@ -354,7 +399,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   });
   const now = useThreadListNow(threads);
   const {
-    providersByEnvironmentId,
+    providersByEnvironmentId: localProvidersByEnvironmentId,
     machineByEnvironmentId,
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
@@ -390,6 +435,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     minute: snoozePresetMinute,
     presetsByEnvironment: resolvedSnoozePresets,
   } = useThreadListSnoozePresets(snoozePresetsByEnvironmentId, now);
+  const providersByEnvironmentId = useMemo(() => {
+    if (linkedRemote.providersByEnvironmentId.size === 0) return localProvidersByEnvironmentId;
+    const merged = new Map(localProvidersByEnvironmentId);
+    for (const [id, providers] of linkedRemote.providersByEnvironmentId) {
+      if (!merged.has(id)) merged.set(id, providers);
+    }
+    return merged;
+  }, [localProvidersByEnvironmentId, linkedRemote.providersByEnvironmentId]);
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
   const {
@@ -505,6 +558,22 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // A row listed for a message match opens the thread at that message, by
   // tap or by shortcut.
   const handleSelectThread = (thread: EnvironmentThreadShell) => {
+    const linked = linkedRemote.viaByEnvironmentId.get(thread.environmentId);
+    if (linked) {
+      rememberSearch(searchQuery);
+      navigation.dispatch(
+        StackActions.push(
+          "LinkedThread",
+          linkedThreadRouteParams(
+            { environmentId: thread.environmentId, threadId: thread.id },
+            { viaEnvironmentId: linked.viaEnvironmentId, label: linked.label },
+            thread.title || null,
+          ),
+        ),
+      );
+      openSwipeableRef.current?.close();
+      return;
+    }
     const key = threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id });
     const messageId = contentOnlyThreadKeys.has(key)
       ? threadSearchMatchByKey.get(key)?.messageId
@@ -642,8 +711,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           ? threadSearchMatchByKey.get(searchMatchKey)
           : undefined;
         const scopeKey = scopedProjectKey(thread.environmentId, thread.projectId);
-        const rowPermissions =
-          rowPermissionsByEnvironmentId.get(thread.environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS;
+        const isLinkedRemote = linkedRemote.viaByEnvironmentId.has(thread.environmentId);
+        const rowPermissions = isLinkedRemote
+          ? LINKED_REMOTE_READ_ONLY_ROW_PERMISSIONS
+          : (rowPermissionsByEnvironmentId.get(thread.environmentId) ??
+            DEFAULT_THREAD_ROW_PERMISSIONS);
         return (
           <ThreadListRow
             threadSwipes={threadSwipes}
@@ -756,7 +828,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               scope,
               (id) => rowPermissionsByEnvironmentId.get(id)?.canOperateThread ?? false,
             ),
-          onNewThreadInProject,
+          onNewThreadInProject: (project) => {
+            const linked = linkedRemote.viaByEnvironmentId.get(project.environmentId);
+            if (linked) {
+              setLaunchLinkedTarget({ remote: linked, initialProjectId: project.id });
+              return;
+            }
+            onNewThreadInProject(project);
+          },
           onToggle: toggleProjectFolder,
           onToggleShowAll: toggleProjectFolderShowAll,
           pane: "sidebar",
@@ -828,6 +907,18 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onProjectChange: setSelectedProjectKey,
             ...(visibleThreads.length > 0 && !selectionMode
               ? { onSelectThreads: () => startSelection() }
+              : {}),
+            ...(linkedRemote.environments.length > 0
+              ? {
+                  onRefreshLinkedEnvironments: () => refreshLinkedRemoteCatalogs(registry),
+                  linkedNewThreadActions: linkedRemote.environments
+                    .filter((remote) => remote.access !== "read-only")
+                    .map((remote) => ({
+                      environmentId: remote.environmentId,
+                      label: remote.label,
+                      onPress: () => setLaunchLinkedTarget({ remote }),
+                    })),
+                }
               : {}),
           },
           messages,
@@ -937,7 +1028,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
                 ListEmptyComponent={listEmpty}
-                ListFooterComponent={<LinkedEnvironmentsSection />}
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
@@ -947,6 +1037,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onOpenThread={props.onOpenThread}
             onClearanceChange={setNoticeClearance}
             selectionBar={selectionBar}
+          />
+          <LaunchLinkedThreadModal
+            target={launchLinkedTarget}
+            onClose={() => setLaunchLinkedTarget(null)}
           />
         </View>
       </>
@@ -969,10 +1063,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         }}
       >
         {listItems.length === 0 ? (
-          <View className="flex-1">
-            <View className="items-center justify-center py-6">{listEmpty}</View>
-            <LinkedEnvironmentsSection />
-          </View>
+          <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
@@ -1006,7 +1097,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
                 ListEmptyComponent={listEmpty}
-                ListFooterComponent={<LinkedEnvironmentsSection />}
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
@@ -1019,6 +1109,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         onOpenThread={props.onOpenThread}
         onClearanceChange={setNoticeClearance}
         selectionBar={selectionBar}
+      />
+      <LaunchLinkedThreadModal
+        target={launchLinkedTarget}
+        onClose={() => setLaunchLinkedTarget(null)}
       />
     </View>
   );

@@ -1,9 +1,9 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
 import { isU4Build, mobileAppName } from "../../lib/mobileBranding";
-import { use, useEffect } from "react";
+import { use, useContext, useEffect } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
@@ -20,6 +20,10 @@ import { useRememberThreadSearch } from "./useThreadSearchHistory";
 
 import { useProjects } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
+import {
+  refreshLinkedRemoteCatalogs,
+  useLinkedRemoteCatalogs,
+} from "../../state/linkedRemoteCatalogs";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
   searchThreadShellsAtom,
@@ -57,6 +61,12 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
+import {
+  LaunchLinkedThreadModal,
+  type LaunchLinkedThreadTarget,
+} from "../threads/LaunchLinkedThreadModal";
+import { linkedThreadRouteParams } from "../threads/linkedThreadRoute";
+import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 
 export function HomeRouteScreen() {
   const gt = useGT();
@@ -65,7 +75,19 @@ export function HomeRouteScreen() {
   const { layout, setPrimarySidebarSearchQuery, startNewTask } = useAdaptiveWorkspaceLayout();
   const { primarySidebarSearchQuery } = useWorkspacePaneState();
   const selectDetail = useSelectWorkspaceDetail();
-  const projects = useProjects();
+  const registry = useContext(RegistryContext);
+  const localProjects = useProjects();
+  const linkedRemote = useLinkedRemoteCatalogs();
+  const [launchLinkedTarget, setLaunchLinkedTarget] = useState<LaunchLinkedThreadTarget | null>(
+    null,
+  );
+  const projects = useMemo(
+    () =>
+      linkedRemote.projects.length === 0
+        ? localProjects
+        : [...localProjects, ...linkedRemote.projects],
+    [localProjects, linkedRemote.projects],
+  );
   // Stop rebuilding the streaming thread list while Thread covers Home.
   const visible = useHomeRouteVisible();
   // Split views keep the thread open beside the list, so nothing marks the end of reading it.
@@ -85,11 +107,16 @@ export function HomeRouteScreen() {
   useThreadListOnScreen(
     visible && !searching && (!layout.usesSplitView || Boolean(nativePrimaryColumn)),
   );
-  const threads = useLaunchingThreads(
+  const localThreads = useLaunchingThreads(
     useAtomValueWhileVisible(
       searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
       visible,
     ),
+  );
+  const threads = useMemo(
+    () =>
+      linkedRemote.threads.length === 0 ? localThreads : [...localThreads, ...linkedRemote.threads],
+    [localThreads, linkedRemote.threads],
   );
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const navigation = useNavigation();
@@ -112,8 +139,24 @@ export function HomeRouteScreen() {
       runWhenHomeCovered(() => workspace.cancelSearch("threads"));
     selectDetail({ name: "Thread", params });
   };
-  const handleSelectThread = (thread: EnvironmentThreadShell) =>
+  const handleSelectThread = (thread: EnvironmentThreadShell) => {
+    const linked = linkedRemote.viaByEnvironmentId.get(thread.environmentId);
+    if (linked) {
+      rememberQuery(searchQuery);
+      navigation.dispatch(
+        StackActions.push(
+          "LinkedThread",
+          linkedThreadRouteParams(
+            { environmentId: thread.environmentId, threadId: thread.id },
+            { viaEnvironmentId: linked.viaEnvironmentId, label: linked.label },
+            thread.title || null,
+          ),
+        ),
+      );
+      return;
+    }
     selectThreadRoute({ environmentId: String(thread.environmentId), threadId: String(thread.id) });
+  };
   const handleNewThreadOnBranch = (thread: EnvironmentThreadShell) => {
     selectThreadRoute({
       draft: {
@@ -148,7 +191,18 @@ export function HomeRouteScreen() {
     threadListEnvironmentsAtom,
     (state) => state.machineByEnvironmentId,
   );
-  const environments = homeListFilterEnvironments(workspaceEnvironments, machines);
+  const localEnvironments = homeListFilterEnvironments(workspaceEnvironments, machines);
+  const environments = useMemo(() => {
+    if (linkedRemote.environments.length === 0) return localEnvironments;
+    const remoteItems = linkedRemote.environments.map((remote) => ({
+      environmentId: remote.environmentId,
+      label: remote.label,
+      icon: ENVIRONMENT_MACHINE_SYMBOLS.server,
+      connectionState: "connected" as const,
+      isPinned: false,
+    }));
+    return [...localEnvironments, ...remoteItems];
+  }, [localEnvironments, linkedRemote.environments]);
   const availableEnvironmentIds = useMemo(
     () => new Set(environments.map((environment) => environment.environmentId)),
     [environments],
@@ -237,6 +291,18 @@ export function HomeRouteScreen() {
               ...(hasSelectableThreads && !effectiveSelection.active
                 ? { onSelectThreads: () => setSelection(enterThreadSelection()) }
                 : {}),
+              ...(linkedRemote.environments.length > 0
+                ? {
+                    onRefreshLinkedEnvironments: () => refreshLinkedRemoteCatalogs(registry),
+                    linkedNewThreadActions: linkedRemote.environments
+                      .filter((remote) => remote.access !== "read-only")
+                      .map((remote) => ({
+                        environmentId: remote.environmentId,
+                        label: remote.label,
+                        onPress: () => setLaunchLinkedTarget({ remote }),
+                      })),
+                  }
+                : {}),
             },
             m,
           ),
@@ -247,6 +313,9 @@ export function HomeRouteScreen() {
         bulkActions={threadListActions}
         catalogState={catalogState}
         environments={environments}
+        linkedEnvironmentLabels={linkedRemote.environmentLabelsById}
+        linkedProvidersByEnvironmentId={linkedRemote.providersByEnvironmentId}
+        linkedEnvironmentIds={linkedRemote.viaByEnvironmentId}
         onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
         onArchiveThread={archiveThread}
         onDeleteThread={confirmDeleteThread}
@@ -280,6 +349,11 @@ export function HomeRouteScreen() {
           })
         }
         onNewThreadInProject={(folderProject) => {
+          const linked = linkedRemote.viaByEnvironmentId.get(folderProject.environmentId);
+          if (linked) {
+            setLaunchLinkedTarget({ remote: linked, initialProjectId: folderProject.id });
+            return;
+          }
           const project = readNewThreadProject(folderProject);
           selectThreadRoute({
             draft: {
@@ -292,7 +366,17 @@ export function HomeRouteScreen() {
         }}
         onSelectionChange={setSelection}
         onHasSelectableThreadsChange={setHasSelectableThreads}
-        onStartNewTask={startNewTask}
+        onStartNewTask={() => {
+          const selectedRemote =
+            selectedEnvironmentId === null
+              ? undefined
+              : linkedRemote.viaByEnvironmentId.get(selectedEnvironmentId);
+          if (selectedRemote && selectedRemote.access !== "read-only") {
+            setLaunchLinkedTarget({ remote: selectedRemote });
+            return;
+          }
+          startNewTask();
+        }}
         pendingTasks={pendingTasks}
         projectGroupingMode={listOptions.projectGroupingMode}
         projects={projects}
@@ -304,6 +388,10 @@ export function HomeRouteScreen() {
         selection={effectiveSelection}
         threads={threads}
         visible={visible}
+      />
+      <LaunchLinkedThreadModal
+        target={launchLinkedTarget}
+        onClose={() => setLaunchLinkedTarget(null)}
       />
     </>
   );

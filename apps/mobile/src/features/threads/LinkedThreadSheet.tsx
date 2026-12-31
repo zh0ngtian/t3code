@@ -349,13 +349,12 @@ function LinkedMobileQuestionCard(props: {
 
 function LinkedMobileInteractiveComposer(props: {
   readonly target: LinkedThreadTarget;
-  readonly via: string;
   readonly working: boolean;
   readonly pendingQuestions: ReadonlyArray<LinkedThreadPendingQuestion>;
   readonly hasPendingApproval: boolean;
   readonly notice?: React.ReactNode;
 }) {
-  const { target, via } = props;
+  const { target } = props;
   const gt = useGT();
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -466,15 +465,15 @@ function LinkedMobileInteractiveComposer(props: {
           placeholder={
             props.working
               ? gt`Send a follow-up on ${{ label: target.label }}…`
-              : gt`Message ${{ label: target.label }} via ${{ via }}…`
+              : gt`Message ${{ label: target.label }}…`
           }
           className="max-h-28 min-h-10 px-1.5 py-1 text-sm text-foreground"
         />
         <View className="flex-row items-center justify-between gap-2">
           <Text numberOfLines={1} className="flex-1 text-xs text-foreground-muted">
             {props.working
-              ? gt`On ${{ label: target.label }} via ${{ via }} · Working`
-              : gt`On ${{ label: target.label }} via ${{ via }}`}
+              ? gt`On ${{ label: target.label }} · Working`
+              : gt`On ${{ label: target.label }}`}
           </Text>
           <View className="flex-row items-center gap-1.5">
             {props.working ? (
@@ -885,7 +884,6 @@ export function LinkedThreadView(props: {
               return (
                 <LinkedMobileInteractiveComposer
                   target={target}
-                  via={via}
                   working={working}
                   pendingQuestions={linkedThreadPendingQuestions(projection)}
                   hasPendingApproval={linkedThreadHasPendingApproval(projection)}
