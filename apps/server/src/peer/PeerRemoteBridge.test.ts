@@ -14,6 +14,8 @@ import {
   type PeerLink,
   PeerLinkRemoteCatalogInput,
   PeerLinkRemoteCatalogResult,
+  PeerLinkRemoteManageQueueInput,
+  PeerLinkRemoteManageQueueResult,
 } from "@t3tools/contracts/peerLink";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "@effect/vitest";
@@ -31,6 +33,9 @@ import * as PeerRemoteBridge from "./PeerRemoteBridge.ts";
 
 const decodeCatalogInput = Schema.decodeEffect(PeerLinkRemoteCatalogInput);
 const encodeCatalogResult = Schema.encodeEffect(PeerLinkRemoteCatalogResult);
+
+const decodeQueueInput = Schema.decodeEffect(PeerLinkRemoteManageQueueInput);
+const encodeQueueResult = Schema.encodeEffect(PeerLinkRemoteManageQueueResult);
 
 const PEER_ENV = EnvironmentId.make("env-remote-box");
 const PROJECT_ID = ProjectId.make("proj-1");
@@ -367,6 +372,93 @@ describe("PeerRemoteBridge", () => {
     }),
   );
 
+  it.effect("searches once within the requested projects and returns only message hits", () =>
+    Effect.gen(function* () {
+      const other = ProjectId.make("other");
+      const hit = {
+        threadId: THREAD_ID,
+        projectId: PROJECT_ID,
+        source: "user",
+        snippet: "query",
+        messageCreatedAt: NOW_ISO,
+      };
+      const reply = {
+        ...hit,
+        threadId: ThreadId.make("reply"),
+        source: "assistant",
+        messageCreatedAt: null,
+      };
+      const { calls, bridgeLayer } = makeTestLayer({
+        link: makeLink("read-only"),
+        onCall: () =>
+          Effect.succeed({
+            matches: [
+              { threadId: THREAD_ID, projectId: PROJECT_ID, source: "title", title: "query" },
+              { ...hit, projectId: other },
+              { ...hit, title: "private", link: "private" },
+              reply,
+            ],
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const bridge = yield* PeerRemoteBridge.PeerRemoteBridge;
+        const input = { environmentId: PEER_ENV, query: "query", limit: 5 };
+        expect(yield* bridge.searchThreads({ ...input, projectIds: [] })).toEqual({ matches: [] });
+        expect(
+          yield* bridge.searchThreads({
+            ...input,
+            projectIds: [PROJECT_ID, ProjectId.make("second")],
+          }),
+        ).toEqual({ matches: [hit, reply] });
+        expect(calls).toEqual([
+          {
+            tool: "t3_thread_search",
+            arguments: { query: "query", limit: 5 },
+            limits: { runtimeMode: "approval-required", interactionMode: "default" },
+          },
+        ]);
+        expect(yield* bridge.searchThreads({ ...input, projectIds: [PROJECT_ID] })).toEqual({
+          matches: [hit, reply],
+        });
+        expect(calls[1]?.arguments).toEqual({ query: "query", limit: 5, projectId: PROJECT_ID });
+      }).pipe(Effect.provide(bridgeLayer));
+    }),
+  );
+
+  it.effect("preserves queue positions, including null, and both promotion responses", () =>
+    Effect.gen(function* () {
+      const { calls, bridgeLayer } = makeTestLayer({
+        link: makeLink("full-access"),
+        onCall: (call) =>
+          call.arguments.action === "promote_to_steer" && call.arguments.targetRunId === undefined
+            ? Effect.succeed({ delivery: "steered" })
+            : defaultCatalogHandler(call),
+      });
+      yield* Effect.gen(function* () {
+        const bridge = yield* PeerRemoteBridge.PeerRemoteBridge;
+        const input = { environmentId: PEER_ENV, threadId: THREAD_ID, queuedRunId: RUN_ID };
+        const error = yield* bridge.manageQueue({ ...input, action: "reorder" }).pipe(Effect.flip);
+        expect(error.reason).toBe("invalid_request");
+        expect(calls).toHaveLength(0);
+        for (const beforeRunId of [RunId.make("run-2"), null]) {
+          const move = yield* decodeQueueInput({ ...input, action: "reorder", beforeRunId });
+          expect(yield* bridge.manageQueue(move)).toEqual({ sequence: 12 });
+          expect(calls.at(-1)).toMatchObject({
+            tool: "t3_queue",
+            arguments: { action: "reorder", beforeRunId },
+          });
+        }
+        const promote = { ...input, action: "promote_to_steer" as const };
+        expect(yield* encodeQueueResult(yield* bridge.manageQueue(promote))).toEqual({
+          delivery: "steered",
+        });
+        expect(
+          yield* bridge.manageQueue({ ...promote, targetRunId: RunId.make("active") }),
+        ).toEqual({ sequence: 12 });
+      }).pipe(Effect.provide(bridgeLayer));
+    }),
+  );
+
   it.effect("forwards launch, interrupt, question response, and configure calls", () =>
     Effect.gen(function* () {
       const { calls, bridgeLayer } = makeTestLayer({
@@ -447,7 +539,7 @@ describe("PeerRemoteBridge", () => {
           action: "cancel",
           queuedRunId: RUN_ID,
         });
-        expect(cancelled.sequence).toBe(12);
+        expect(cancelled).toEqual({ sequence: 12 });
 
         const forked = yield* bridge.forkThread({
           environmentId: PEER_ENV,
@@ -496,6 +588,18 @@ describe("PeerRemoteBridge", () => {
         const bridge = yield* PeerRemoteBridge.PeerRemoteBridge;
         const catalog = yield* bridge.listCatalog({ environmentId: PEER_ENV });
         expect(catalog.canWriteAllThreads).toBe(false);
+        expect(catalog.supportsThreadSearch).toBe(true);
+        expect(catalog.supportsQueueReorder).toBe(true);
+        const denied = yield* bridge
+          .manageQueue({
+            environmentId: PEER_ENV,
+            threadId: THREAD_ID,
+            queuedRunId: RUN_ID,
+            action: "reorder",
+            beforeRunId: null,
+          })
+          .pipe(Effect.flip);
+        expect(denied.reason).toBe("denied");
 
         const err = yield* bridge
           .sendMessage({

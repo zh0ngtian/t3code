@@ -32,6 +32,7 @@ import {
   RuntimeMode,
 } from "./providerPolicy.ts";
 import { ThreadLinkedPullRequest } from "./threadPullRequest.ts";
+import { OrchestrationSearchThreadsInput } from "./threadSearch.ts";
 
 /**
  * A link from this environment to another one (the peer). This environment
@@ -400,12 +401,21 @@ export const PeerLinkRemoteCatalogResult = Schema.Struct({
   access: AuthMcpClientAccess,
   canWriteAllThreads: Schema.Boolean,
   supportsArchivedThreads: Schema.optionalKey(Schema.Literal(true)),
+  supportsThreadSearch: Schema.optionalKey(Schema.Literal(true)),
+  supportsQueueReorder: Schema.optionalKey(Schema.Literal(true)),
   projects: Schema.Array(PeerLinkRemoteProject),
   threads: Schema.Array(PeerLinkRemoteThread),
   providers: Schema.Array(OrchestratorMcpProviderCapability),
   fetchedAt: Schema.DateTimeUtc,
 });
 export type PeerLinkRemoteCatalogResult = typeof PeerLinkRemoteCatalogResult.Type;
+
+export const PeerLinkRemoteSearchThreadsInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  ...OrchestrationSearchThreadsInput.fields,
+  projectIds: Schema.optionalKey(Schema.Array(ProjectId)),
+});
+export type PeerLinkRemoteSearchThreadsInput = typeof PeerLinkRemoteSearchThreadsInput.Type;
 
 export const PeerLinkRemoteLaunchThreadInput = Schema.Struct({
   environmentId: EnvironmentId,
@@ -521,16 +531,18 @@ export type PeerLinkRemoteManageThreadResult = typeof PeerLinkRemoteManageThread
 export const PeerLinkRemoteManageQueueInput = Schema.Struct({
   environmentId: EnvironmentId,
   threadId: ThreadId,
-  action: Schema.Literals(["edit", "cancel", "promote_to_steer"]),
+  action: Schema.Literals(["edit", "cancel", "reorder", "promote_to_steer"]),
+  beforeRunId: Schema.optionalKey(Schema.NullOr(RunId)),
   queuedRunId: RunId,
   text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100_000))),
   targetRunId: Schema.optionalKey(RunId),
 });
 export type PeerLinkRemoteManageQueueInput = typeof PeerLinkRemoteManageQueueInput.Type;
 
-export const PeerLinkRemoteManageQueueResult = Schema.Struct({
-  sequence: NonNegativeInt,
-});
+export const PeerLinkRemoteManageQueueResult = Schema.Union([
+  Schema.Struct({ sequence: NonNegativeInt }),
+  Schema.Struct({ delivery: Schema.Literal("steered") }),
+]);
 export type PeerLinkRemoteManageQueueResult = typeof PeerLinkRemoteManageQueueResult.Type;
 
 export const PeerLinkRemoteForkThreadInput = Schema.Struct({

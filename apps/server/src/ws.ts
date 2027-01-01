@@ -4410,6 +4410,8 @@ const layerWsRpc = (
               Effect.andThen(peerThreadRelay.item(input)),
             ),
           [WS_METHODS.peerLinksRemoteCatalog]: (input) => peerRemoteBridge.listCatalog(input),
+          [WS_METHODS.peerLinksRemoteSearchThreads]: (input) =>
+            peerRemoteBridge.searchThreads(input),
           [WS_METHODS.peerLinksRemoteLaunchThread]: (input) => peerRemoteBridge.launchThread(input),
           [WS_METHODS.peerLinksRemoteSendMessage]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(

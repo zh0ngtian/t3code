@@ -47,6 +47,7 @@ import {
   PeerLinkRemoteManageThreadResult,
   PeerLinkRemoteRespondQuestionInput,
   PeerLinkRemoteRespondQuestionResult,
+  PeerLinkRemoteSearchThreadsInput,
   PeerLinkRemoteSendAttachmentsInput,
   PeerLinkRemoteSendAttachmentsResult,
   PeerLinkRemoteSendMessageInput,
@@ -221,7 +222,10 @@ import {
   ReviewDiffPreviewResult,
 } from "./review.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
-import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
+import {
+  OrchestrationSearchThreadsError,
+  OrchestrationSearchThreadsResult,
+} from "./threadSearch.ts";
 import {
   ProviderMcpSignInCompleteInput,
   ProviderMcpSignInCompleteResult,
@@ -701,6 +705,7 @@ export const WS_METHODS = {
   peerLinksThreadHistoryPage: "peerLinks.threadHistoryPage",
   peerLinksThreadItem: "peerLinks.threadItem",
   peerLinksRemoteCatalog: "peerLinks.remoteCatalog",
+  peerLinksRemoteSearchThreads: "peerLinks.remoteSearchThreads",
   peerLinksRemoteLaunchThread: "peerLinks.remoteLaunchThread",
   peerLinksRemoteSendMessage: "peerLinks.remoteSendMessage",
   peerLinksRemoteInterruptThread: "peerLinks.remoteInterruptThread",
@@ -1210,6 +1215,12 @@ const WsPeerLinksThreadItemRpc = Rpc.make(WS_METHODS.peerLinksThreadItem, {
 const WsPeerLinksRemoteCatalogRpc = Rpc.make(WS_METHODS.peerLinksRemoteCatalog, {
   payload: PeerLinkRemoteCatalogInput,
   success: PeerLinkRemoteCatalogResult,
+  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
+});
+
+const WsPeerLinksRemoteSearchThreadsRpc = Rpc.make(WS_METHODS.peerLinksRemoteSearchThreads, {
+  payload: PeerLinkRemoteSearchThreadsInput,
+  success: OrchestrationSearchThreadsResult,
   error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
 });
 
@@ -2967,6 +2978,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksThreadHistoryPageRpc,
   WsPeerLinksThreadItemRpc,
   WsPeerLinksRemoteCatalogRpc,
+  WsPeerLinksRemoteSearchThreadsRpc,
   WsPeerLinksRemoteLaunchThreadRpc,
   WsPeerLinksRemoteSendMessageRpc,
   WsPeerLinksRemoteInterruptThreadRpc,

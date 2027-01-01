@@ -85,6 +85,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.peerLinksThreadHistoryPage]: "peerLinks",
   [WS_METHODS.peerLinksThreadItem]: "peerLinks",
   [WS_METHODS.peerLinksRemoteCatalog]: "peerLinks",
+  [WS_METHODS.peerLinksRemoteSearchThreads]: "peerLinks",
   [WS_METHODS.peerLinksRemoteLaunchThread]: "peerLinks",
   [WS_METHODS.peerLinksRemoteSendMessage]: "peerLinks",
   [WS_METHODS.peerLinksRemoteInterruptThread]: "peerLinks",

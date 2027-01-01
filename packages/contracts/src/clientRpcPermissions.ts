@@ -112,6 +112,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksAnswerRequest]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
+  [WS_METHODS.peerLinksRemoteSearchThreads]: AuthOrchestrationReadScope,
   [WS_METHODS.peerLinksRemoteLaunchThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.peerLinksRemoteSendMessage]: AuthOrchestrationOperateScope,
   [WS_METHODS.peerLinksRemoteInterruptThread]: AuthOrchestrationOperateScope,

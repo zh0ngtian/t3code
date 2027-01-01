@@ -34,16 +34,21 @@ import {
   type PeerLinkRemoteLaunchThreadInput,
   type PeerLinkRemoteLaunchThreadResult,
   type PeerLinkRemoteManageQueueInput,
-  type PeerLinkRemoteManageQueueResult,
+  PeerLinkRemoteManageQueueResult,
   type PeerLinkRemoteManageThreadInput,
   type PeerLinkRemoteManageThreadResult,
   type PeerLinkRemoteRespondQuestionInput,
   type PeerLinkRemoteRespondQuestionResult,
+  type PeerLinkRemoteSearchThreadsInput,
   type PeerLinkRemoteSendAttachmentsInput,
   type PeerLinkRemoteSendAttachmentsResult,
   type PeerLinkRemoteSendMessageInput,
   type PeerLinkRemoteSendMessageResult,
 } from "@t3tools/contracts/peerLink";
+import {
+  type OrchestrationSearchThreadsResult,
+  OrchestrationThreadSearchMatch,
+} from "@t3tools/contracts/threadSearch";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -74,6 +79,18 @@ const RemoteProjectRow = Schema.Struct({
 const RemoteProjectListResponse = Schema.Struct({
   projects: Schema.Array(RemoteProjectRow),
   nextCursor: Schema.NullOr(NonNegativeInt),
+});
+
+const RemoteThreadSearchResponse = Schema.Struct({
+  matches: Schema.Array(
+    Schema.Struct({
+      threadId: ThreadId,
+      projectId: ProjectId,
+      source: Schema.Literals(["title", "user", "assistant"]),
+      snippet: Schema.optionalKey(OrchestrationThreadSearchMatch.fields.snippet),
+      messageCreatedAt: Schema.optionalKey(OrchestrationThreadSearchMatch.fields.messageCreatedAt),
+    }),
+  ),
 });
 
 const RemoteThreadLaunchResponse = Schema.Struct({
@@ -147,6 +164,9 @@ export class PeerRemoteBridge extends Context.Service<
     readonly listCatalog: (
       input: PeerLinkRemoteCatalogInput,
     ) => Effect.Effect<PeerLinkRemoteCatalogResult, PeerLinkRemoteError>;
+    readonly searchThreads: (
+      input: PeerLinkRemoteSearchThreadsInput,
+    ) => Effect.Effect<OrchestrationSearchThreadsResult, PeerLinkRemoteError>;
     readonly launchThread: (
       input: PeerLinkRemoteLaunchThreadInput,
     ) => Effect.Effect<PeerLinkRemoteLaunchThreadResult, PeerLinkRemoteError>;
@@ -413,6 +433,8 @@ const make = Effect.gen(function* () {
       access: link.access,
       canWriteAllThreads: link.access === "full-access",
       supportsArchivedThreads: true,
+      supportsThreadSearch: true,
+      supportsQueueReorder: true,
       projects,
       threads,
       providers,
@@ -427,6 +449,31 @@ const make = Effect.gen(function* () {
       return next;
     });
     return result;
+  });
+
+  const searchThreads: PeerRemoteBridge["Service"]["searchThreads"] = Effect.fn(
+    "PeerRemoteBridge.searchThreads",
+  )(function* (input) {
+    const link = yield* requireLink(input.environmentId);
+    const projects = input.projectIds && new Set(input.projectIds);
+    if (projects?.size === 0) return { matches: [] };
+    const { matches } = yield* callPeer(
+      link,
+      "t3_thread_search",
+      {
+        query: input.query,
+        ...(input.limit === undefined ? {} : { limit: input.limit }),
+        ...(projects?.size === 1 ? { projectId: input.projectIds?.[0] } : {}),
+      },
+      RemoteThreadSearchResponse,
+    );
+    return {
+      matches: matches.flatMap(({ threadId, projectId, source, snippet, messageCreatedAt }) =>
+        source === "title" || snippet === undefined || (projects && !projects.has(projectId))
+          ? []
+          : [{ threadId, projectId, source, snippet, messageCreatedAt: messageCreatedAt ?? null }],
+      ),
+    };
   });
 
   const requireWritableLink = Effect.fn("PeerRemoteBridge.requireWritableLink")(function* (
@@ -625,11 +672,11 @@ const make = Effect.gen(function* () {
         message: "Editing a queued message requires text.",
       });
     }
-    if (input.action === "promote_to_steer" && input.targetRunId === undefined) {
+    if (input.action === "reorder" && input.beforeRunId === undefined) {
       return yield* new PeerLinkRemoteError({
         reason: "invalid_request",
         label: link.label,
-        message: "Promoting a queued message requires targetRunId.",
+        message: "Reordering a queued message requires beforeRunId (null for last).",
       });
     }
     const result = yield* callPeer(
@@ -640,9 +687,10 @@ const make = Effect.gen(function* () {
         threadId: input.threadId,
         queuedRunId: input.queuedRunId,
         ...(input.text === undefined ? {} : { text: input.text }),
+        ...(input.action === "reorder" ? { beforeRunId: input.beforeRunId } : {}),
         ...(input.targetRunId === undefined ? {} : { targetRunId: input.targetRunId }),
       },
-      RemoteDispatchSequenceResponse,
+      PeerLinkRemoteManageQueueResult,
     );
     yield* invalidateCatalog(input.environmentId);
     return result;
@@ -772,6 +820,7 @@ const make = Effect.gen(function* () {
 
   return PeerRemoteBridge.of({
     listCatalog,
+    searchThreads,
     launchThread,
     sendMessage,
     interruptThread,
