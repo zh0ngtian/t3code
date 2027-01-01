@@ -30,28 +30,6 @@ import {
   PeerLinkCreateInput,
   PeerLinkError,
   PeerLinkName,
-  PeerLinkRemoteCatalogInput,
-  PeerLinkRemoteCatalogResult,
-  PeerLinkRemoteConfigureThreadInput,
-  PeerLinkRemoteConfigureThreadResult,
-  PeerLinkRemoteError,
-  PeerLinkRemoteForkThreadInput,
-  PeerLinkRemoteForkThreadResult,
-  PeerLinkRemoteInterruptThreadInput,
-  PeerLinkRemoteInterruptThreadResult,
-  PeerLinkRemoteLaunchThreadInput,
-  PeerLinkRemoteLaunchThreadResult,
-  PeerLinkRemoteManageQueueInput,
-  PeerLinkRemoteManageQueueResult,
-  PeerLinkRemoteManageThreadInput,
-  PeerLinkRemoteManageThreadResult,
-  PeerLinkRemoteRespondQuestionInput,
-  PeerLinkRemoteRespondQuestionResult,
-  PeerLinkRemoteSearchThreadsInput,
-  PeerLinkRemoteSendAttachmentsInput,
-  PeerLinkRemoteSendAttachmentsResult,
-  PeerLinkRemoteSendMessageInput,
-  PeerLinkRemoteSendMessageResult,
   PeerLinkRemoveInput,
   PeerLinkRemoveResult,
   PeerLinkRequestAnswerInput,
@@ -222,10 +200,7 @@ import {
   ReviewDiffPreviewResult,
 } from "./review.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
-import {
-  OrchestrationSearchThreadsError,
-  OrchestrationSearchThreadsResult,
-} from "./threadSearch.ts";
+import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
   ProviderMcpSignInCompleteInput,
   ProviderMcpSignInCompleteResult,
@@ -704,17 +679,6 @@ export const WS_METHODS = {
   peerLinksSubscribeThread: "peerLinks.subscribeThread",
   peerLinksThreadHistoryPage: "peerLinks.threadHistoryPage",
   peerLinksThreadItem: "peerLinks.threadItem",
-  peerLinksRemoteCatalog: "peerLinks.remoteCatalog",
-  peerLinksRemoteSearchThreads: "peerLinks.remoteSearchThreads",
-  peerLinksRemoteLaunchThread: "peerLinks.remoteLaunchThread",
-  peerLinksRemoteSendMessage: "peerLinks.remoteSendMessage",
-  peerLinksRemoteInterruptThread: "peerLinks.remoteInterruptThread",
-  peerLinksRemoteRespondQuestion: "peerLinks.remoteRespondQuestion",
-  peerLinksRemoteConfigureThread: "peerLinks.remoteConfigureThread",
-  peerLinksRemoteManageThread: "peerLinks.remoteManageThread",
-  peerLinksRemoteManageQueue: "peerLinks.remoteManageQueue",
-  peerLinksRemoteForkThread: "peerLinks.remoteForkThread",
-  peerLinksRemoteSendAttachments: "peerLinks.remoteSendAttachments",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
@@ -1210,72 +1174,6 @@ const WsPeerLinksThreadItemRpc = Rpc.make(WS_METHODS.peerLinksThreadItem, {
   payload: PeerLinkThreadItemInput,
   success: OrchestrationV2RpcSchemas.getTurnItem.output,
   error: Schema.Union([PeerLinkThreadReadError, EnvironmentAuthorizationError]),
-});
-
-const WsPeerLinksRemoteCatalogRpc = Rpc.make(WS_METHODS.peerLinksRemoteCatalog, {
-  payload: PeerLinkRemoteCatalogInput,
-  success: PeerLinkRemoteCatalogResult,
-  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
-});
-
-const WsPeerLinksRemoteSearchThreadsRpc = Rpc.make(WS_METHODS.peerLinksRemoteSearchThreads, {
-  payload: PeerLinkRemoteSearchThreadsInput,
-  success: OrchestrationSearchThreadsResult,
-  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
-});
-
-const WsPeerLinksRemoteLaunchThreadRpc = Rpc.make(WS_METHODS.peerLinksRemoteLaunchThread, {
-  payload: PeerLinkRemoteLaunchThreadInput,
-  success: PeerLinkRemoteLaunchThreadResult,
-  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
-});
-
-const WsPeerLinksRemoteSendMessageRpc = Rpc.make(WS_METHODS.peerLinksRemoteSendMessage, {
-  payload: PeerLinkRemoteSendMessageInput,
-  success: PeerLinkRemoteSendMessageResult,
-  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
-});
-
-const WsPeerLinksRemoteInterruptThreadRpc = Rpc.make(WS_METHODS.peerLinksRemoteInterruptThread, {
-  payload: PeerLinkRemoteInterruptThreadInput,
-  success: PeerLinkRemoteInterruptThreadResult,
-  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
-});
-
-const WsPeerLinksRemoteRespondQuestionRpc = Rpc.make(WS_METHODS.peerLinksRemoteRespondQuestion, {
-  payload: PeerLinkRemoteRespondQuestionInput,
-  success: PeerLinkRemoteRespondQuestionResult,
-  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
-});
-
-const WsPeerLinksRemoteConfigureThreadRpc = Rpc.make(WS_METHODS.peerLinksRemoteConfigureThread, {
-  payload: PeerLinkRemoteConfigureThreadInput,
-  success: PeerLinkRemoteConfigureThreadResult,
-  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
-});
-
-const WsPeerLinksRemoteManageThreadRpc = Rpc.make(WS_METHODS.peerLinksRemoteManageThread, {
-  payload: PeerLinkRemoteManageThreadInput,
-  success: PeerLinkRemoteManageThreadResult,
-  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
-});
-
-const WsPeerLinksRemoteManageQueueRpc = Rpc.make(WS_METHODS.peerLinksRemoteManageQueue, {
-  payload: PeerLinkRemoteManageQueueInput,
-  success: PeerLinkRemoteManageQueueResult,
-  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
-});
-
-const WsPeerLinksRemoteForkThreadRpc = Rpc.make(WS_METHODS.peerLinksRemoteForkThread, {
-  payload: PeerLinkRemoteForkThreadInput,
-  success: PeerLinkRemoteForkThreadResult,
-  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
-});
-
-const WsPeerLinksRemoteSendAttachmentsRpc = Rpc.make(WS_METHODS.peerLinksRemoteSendAttachments, {
-  payload: PeerLinkRemoteSendAttachmentsInput,
-  success: PeerLinkRemoteSendAttachmentsResult,
-  error: Schema.Union([PeerLinkRemoteError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksPairClientRpc = Rpc.make(WS_METHODS.peerLinksPairClient, {
@@ -2977,17 +2875,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksSubscribeThreadRpc,
   WsPeerLinksThreadHistoryPageRpc,
   WsPeerLinksThreadItemRpc,
-  WsPeerLinksRemoteCatalogRpc,
-  WsPeerLinksRemoteSearchThreadsRpc,
-  WsPeerLinksRemoteLaunchThreadRpc,
-  WsPeerLinksRemoteSendMessageRpc,
-  WsPeerLinksRemoteInterruptThreadRpc,
-  WsPeerLinksRemoteRespondQuestionRpc,
-  WsPeerLinksRemoteConfigureThreadRpc,
-  WsPeerLinksRemoteManageThreadRpc,
-  WsPeerLinksRemoteManageQueueRpc,
-  WsPeerLinksRemoteForkThreadRpc,
-  WsPeerLinksRemoteSendAttachmentsRpc,
   WsPeerLinksPairClientRpc,
   WsPeerLinksPairLinkRpc,
   WsServerDiscoverSourceControlRpc,

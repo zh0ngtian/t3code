@@ -232,7 +232,6 @@ it.effect("reads a linked environment's thread only for a client that may read t
       WS_METHODS.peerLinksSubscribeThread,
       WS_METHODS.peerLinksThreadHistoryPage,
       WS_METHODS.peerLinksThreadItem,
-      WS_METHODS.peerLinksRemoteSearchThreads,
       WS_METHODS.peerLinksNames,
     ] as const;
     const group = WsRpcGroup.omit(
@@ -255,7 +254,6 @@ it.effect("reads a linked environment's thread only for a client that may read t
           return { kind: "synchronized" as const };
         }),
       [WS_METHODS.peerLinksThreadHistoryPage]: () => Effect.die("unused"),
-      [WS_METHODS.peerLinksRemoteSearchThreads]: () => Effect.succeed({ matches: [] }),
       [WS_METHODS.peerLinksThreadItem]: ({ threadId }) =>
         Effect.sync(() => {
           read.push(threadId);
@@ -296,10 +294,6 @@ it.effect("reads a linked environment's thread only for a client that may read t
       ),
     ).toMatchObject(refused);
     expect(read).toEqual([]);
-    const search = { environmentId: input.environmentId, query: "needle" };
-    expect(
-      yield* outsider[WS_METHODS.peerLinksRemoteSearchThreads](search).pipe(Effect.flip),
-    ).toMatchObject(refused);
     expect(yield* outsider[WS_METHODS.peerLinksNames]({}).pipe(Effect.flip)).toMatchObject({
       requiredPermission: AuthOrchestrationReadScope,
     });
@@ -311,7 +305,6 @@ it.effect("reads a linked environment's thread only for a client that may read t
       Array.from(yield* reader[WS_METHODS.peerLinksSubscribeThread](input).pipe(Stream.runCollect)),
     ).toEqual([{ kind: "synchronized" }]);
     expect(read).toEqual([input.threadId]);
-    expect(yield* reader[WS_METHODS.peerLinksRemoteSearchThreads](search)).toEqual({ matches: [] });
     expect((yield* reader[WS_METHODS.peerLinksNames]({})).links).toEqual([
       { environmentId: input.environmentId, label: "Box" },
     ]);
